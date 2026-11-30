@@ -2,8 +2,8 @@
 Eat Lead: The Return of Matt Hazard - PC launcher.
 
 Shows the installer if the game isn't installed yet; otherwise a settings screen and a Play button.
-On Play it starts eatlead.exe with the matching ReXGlue command-line settings and the native
-renderer's environment settings. None of the game's files are changed.
+On Play it writes its settings into eatlead.toml (the runtime's settings file next to eatlead.exe) and starts
+eatlead.exe with the native renderer's environment settings. None of the game's files are changed.
 
 Settings are saved in %LOCALAPPDATA%\\EatLeadPC\\settings.json.
 Adapted from the Bourne Conspiracy port's launcher (thegh0sts/bourne-conspiracy-x360-recomp).
@@ -49,12 +49,13 @@ RESOLUTIONS = ["Original (720p)", "1080p", "1440p", "4K"]
 RES_FLAG = {"1080p": "1080p", "1440p": "1440p", "4K": "4k"}
 RES_SIZE = {"Original (720p)": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440), "4K": (3840, 2160)}
 # Render resolution: the size the native renderer draws at (BOTS_GFX_RENDER_SCALE); the game itself draws 1280x720.
-# Whole steps only: at 1.5x (1920x1080) effects that work from exact pixel positions broke (the main menu's model in
-# green and orange stripes, a cutscene all cyan), at 2x they're right (2026-11-19).
-SCALES = ["1280×720 (original)", "2560×1440", "3840×2160 (demanding)"]
-SCALE_FACTOR = {SCALES[0]: 1, SCALES[1]: 2, SCALES[2]: 3}
-AA = ["Off", "FXAA", "FXAA (strong)"]
-FXAA_MODE = {"FXAA": "1", "FXAA (strong)": "2"}
+# 1.5x (1920x1080) was taken out on 19 Nov (the main menu's model in green and orange stripes, a cutscene all cyan)
+# and is back since 30 Nov: the cyan was native patch 0127's tile-resolve bug (at every scale), and the menu and that
+# cutscene look right at 1.5x with it.
+SCALES = ["1280×720 (original)", "1920×1080", "2560×1440", "3840×2160 (demanding)"]
+SCALE_FACTOR = {SCALES[0]: 1, SCALES[1]: 1.5, SCALES[2]: 2, SCALES[3]: 3}
+# "FXAA (strong)" was dropped (30 Nov): a saved choice of it becomes the default, FXAA (load_settings).
+AA = ["Off", "FXAA"]
 TEXTURE_FILTERING = ["Game's own", "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"]
 ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERING[3]: 16}
 # Only 30 and 60: the engine steps a fixed time per frame and has a 60 FPS mode of its own (src/fps_unlock.cpp);
@@ -63,14 +64,30 @@ FPS = ["30 (original)", "60"]
 FPS_RATE = {FPS[0]: 30, FPS[1]: 60}
 FPS_COUNTER = ["Off", "FPS", "Detailed (frame times, GPU, CPU, memory)"]
 PAD_PROMPTS = ["Auto", "PlayStation only", "Xbox only"]
+# Render threads (Graphics tab, from the 007 port): 1 = the renderer alone (original), 2 = plus the draw-recording thread
+# (native patch 0093, BOTS_GFX_RECORD_THREAD), 3 = plus the texture worker (native patch 0099, BOTS_GFX_WORKER). Each
+# includes the ones before it. Auto (default) picks by the PC's logical processors: the game itself keeps several busy.
+RENDER_THREADS = ["Auto", "1 (original)", "2", "3"]
+
+
+def auto_render_threads():
+    n = os.cpu_count() or 4
+    return 3 if n >= 8 else 2 if n >= 4 else 1
+
+
+def render_thread_count(value):
+    if value == "Auto" or value not in RENDER_THREADS:
+        return auto_render_threads()
+    return 1 if value == RENDER_THREADS[1] else int(value)
 PAD_PROMPTS_FLAG = {"Auto": "auto", "PlayStation only": "playstation", "Xbox only": "xbox"}
 
 DEFAULTS = {
     "fullscreen": True,
     "resolution": "1080p",
-    "render_scale": SCALES[1],  # 2x
+    "render_scale": SCALES[2],  # 2x
     "aa": "FXAA",
     "texture_filtering": "Anisotropic 16x",
+    "render_threads": "Auto",
     "brightness": 100,
     "fps": "60",
     "fps_counter": "Off",
@@ -79,8 +96,9 @@ DEFAULTS = {
     "deadzone": 0,
     "vibration_strength": 100,
     "pad_prompts": "Auto",
-    "menu_b_quit": True,
     "close_on_play": True,
+    # The renderer's status lines every 10 seconds instead of every minute (BOTS_GFX_STATS_FRAMES).
+    "detailed_logs": False,
     # The launcher's own language (launcher_text.py): "same" as the game's, or en / de / fr / es / it.
     "launcher_language": "same",
 }
@@ -143,7 +161,8 @@ def load_settings():
         pass
     for key, values in (("resolution", RESOLUTIONS), ("render_scale", SCALES), ("aa", AA),
                         ("texture_filtering", TEXTURE_FILTERING), ("fps", FPS), ("fps_counter", FPS_COUNTER),
-                        ("pad_prompts", PAD_PROMPTS), ("language", list(LANGUAGES))):
+                        ("pad_prompts", PAD_PROMPTS), ("language", list(LANGUAGES)),
+                        ("render_threads", RENDER_THREADS)):
         if s.get(key) not in values:
             s[key] = DEFAULTS[key]
     for key, lo, hi in (("brightness", 50, 200), ("deadzone", 0, 40), ("vibration_strength", 0, 100)):
@@ -296,11 +315,22 @@ def load_achievements(info, language=1):
     return data["achievements"]
 
 
+def rotate_game_log(log: Path):
+    """Start each game session with a fresh game.log: the runtime appends to its log file, so it grew with every
+    session. The last session's log is kept as game.previous.log. (From the Bourne port, 0.3.8.)"""
+    try:
+        if log.is_file():
+            os.replace(log, log.with_name("game.previous.log"))
+    except OSError:
+        pass  # in use or read-only: the game appends to it as before
+
+
 def save_crash_report(info) -> Path:
-    """Zip the game log, the newest crash files and the launcher settings onto the desktop."""
+    """Zip the game logs, the newest crash files, eatlead.toml and the launcher settings onto the desktop."""
     root = logs_dir(info)
     exe_logs = Path(info["exe"]).parent / "logs"
-    files = [p for p in (root / "game.log", SETTINGS_PATH, install_info_path()) if p.is_file()]
+    files = [p for p in (root / "game.log", root / "game.previous.log", root / "install.log",
+                         Path(info["exe"]).parent / "eatlead.toml", SETTINGS_PATH, install_info_path()) if p.is_file()]
     crash = sorted(exe_logs.glob("crash-*.*"), key=lambda p: p.stat().st_mtime, reverse=True) if exe_logs.is_dir() else []
     if crash:
         stem = crash[0].stem  # crash-<pid>: the newest crash's .txt and .dmp
@@ -331,50 +361,141 @@ def window_size(s, screen):
 
 
 def game_args(s, screen=None):
-    """ReXGlue command-line settings for eatlead.exe (the native renderer's own come from game_env)."""
-    args = ["--gpu_plugin", "native"]
+    """The command-line flags the launcher passes. Only the renderer: every setting the launcher owns goes into
+    eatlead.toml instead (game_cvars, sync_game_toml), because the command line outranks eatlead.toml in the runtime,
+    so with flags a hand edit of eatlead.toml always looked ignored. (From the Bourne port, 0.3.8.)"""
+    return ["--gpu_plugin", "native"]
+
+
+def game_cvars(s, screen=None) -> dict:
+    """The runtime settings (cvars) the launcher owns, with explicit values, defaults included, so a setting
+    turned back to its default here also replaces an older value in eatlead.toml."""
+    c = {}
     # Always explicit: the runtime's own default is fullscreen.
-    args.append("--fullscreen=true" if s["fullscreen"] else "--fullscreen=false")
-    if s["resolution"] in RES_FLAG:
-        if s["fullscreen"]:
-            args += ["--resolution", RES_FLAG[s["resolution"]]]
-        else:
-            # --resolution also sizes the window: set the game's output size and the window size separately.
-            w, h = RES_SIZE[s["resolution"]]
-            args += ["--video_mode_width", str(w), "--video_mode_height", str(h)]
-    if not s["fullscreen"]:
-        ww, wh = window_size(s, screen)
-        args += ["--window_width", str(ww), "--window_height", str(wh)]
+    c["fullscreen"] = bool(s["fullscreen"])
+    # --resolution (a preset) also sizes the window: used full screen only; otherwise the game's output size and
+    # the window size are set separately.
+    c["resolution"] = RES_FLAG[s["resolution"]] if s["fullscreen"] and s["resolution"] in RES_FLAG else ""
+    if not s["fullscreen"] and s["resolution"] in RES_SIZE:
+        c["video_mode_width"], c["video_mode_height"] = RES_SIZE[s["resolution"]]
+    else:
+        c["video_mode_width"], c["video_mode_height"] = 1280, 720  # the runtime's defaults
+    c["window_width"], c["window_height"] = (0, 0) if s["fullscreen"] else window_size(s, screen)
     # The guest vblank imitation off: eatlead.exe's own limiter holds the frame rate (src/frame_pacing.cpp),
     # and at 60 the engine's own 60 FPS step is switched on (src/fps_unlock.cpp).
-    args.append("--vsync=false")
-    args.append(f"--frame_rate={FPS_RATE[s['fps']]}")
+    c["vsync"] = False
+    c["frame_rate"] = FPS_RATE[s["fps"]]
     counter = s.get("fps_counter", "Off")
-    if counter != "Off":
-        args.append("--show_fps=true")
-        if counter.startswith("Detailed"):
-            args.append("--show_fps_detail=true")
-    if s.get("hide_achievements"):
-        args.append("--achievement_popups=false")
-    if int(s.get("brightness", 100)) != 100:
-        args.append(f"--brightness={int(s['brightness']) / 100:.2f}")  # the native renderer's last pass
-    args.append(f"--user_language={LANGUAGES.get(s.get('language'), 1)}")
+    c["show_fps"] = counter != "Off"
+    c["show_fps_detail"] = counter.startswith("Detailed")
+    c["achievement_popups"] = not s.get("hide_achievements")
+    c["brightness"] = int(s.get("brightness", 100)) / 100  # the native renderer's last pass
+    c["user_language"] = LANGUAGES.get(s.get("language"), 1)
     # Controls: an extra dead zone on both sticks (the SDK's, as a fraction; 0 leaves the game's own), the
     # rumble strength (src/vibration.cpp; at 0 the runtime's own switch too), the button prompts
-    # (src/pad_prompts.cpp) and B on the main menu (src/menu_quit.cpp).
-    deadzone = int(s.get("deadzone", 0))
-    if deadzone > 0:
-        args += [f"--left_stick_deadzone_percentage={deadzone / 100:.2f}",
-                 f"--right_stick_deadzone_percentage={deadzone / 100:.2f}"]
+    # (src/pad_prompts.cpp) and B on the main menu (src/menu_quit.cpp, always on).
+    deadzone = int(s.get("deadzone", 0)) / 100
+    c["left_stick_deadzone_percentage"] = deadzone
+    c["right_stick_deadzone_percentage"] = deadzone
     strength = int(s.get("vibration_strength", 100))
-    if strength < 100:
-        args.append(f"--vibration_strength={strength}")
-    if strength <= 0:
-        args.append("--vibration=false")
-    args.append(f"--pad_prompts={PAD_PROMPTS_FLAG.get(s.get('pad_prompts'), 'auto')}")
-    if not s.get("menu_b_quit", True):
-        args.append("--menu_b_quit=false")
-    return args
+    c["vibration_strength"] = strength
+    c["vibration"] = strength > 0
+    c["pad_prompts"] = PAD_PROMPTS_FLAG.get(s.get("pad_prompts"), "auto")
+    c["menu_b_quit"] = True  # no longer a launcher setting (30 Nov); a hand edit of eatlead.toml still turns it off
+    return c
+
+
+def toml_literal(value) -> str:
+    """A value as eatlead.toml writes it: true/false, whole numbers, decimals with a point, quoted strings."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        text = f"{value:.6g}"
+        return text if any(ch in text for ch in ".en") else text + ".0"
+    return json.dumps(str(value))
+
+
+_TOML_LINE = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$')
+
+
+def _toml_value(text: str):
+    """The value of a top-level `name = value` line (what the runtime's settings save writes), or None."""
+    text = text.strip()
+    if text.startswith('"'):
+        try:
+            return json.JSONDecoder().raw_decode(text)[0]
+        except ValueError:
+            return None
+    if text.startswith("'"):
+        end = text.find("'", 1)
+        return text[1:end] if end > 0 else None
+    text = text.split("#", 1)[0].strip()
+    if text in ("true", "false"):
+        return text == "true"
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def sync_game_toml(path: Path, wanted: dict, state: dict):
+    """Put the launcher's settings into eatlead.toml, the runtime's settings file next to eatlead.exe, which it
+    reads at start. The most recent change wins:
+    - a setting changed in eatlead.toml since the last sync (by hand) is kept, and stays kept at later syncs,
+      until the launcher's own setting for it is changed;
+    - a setting changed in the launcher since the last sync is written;
+    - a setting missing from the file is written.
+    Everything else in the file is kept as it is.
+
+    `state` (settings key "toml_written") is the last sync's {"launcher": what the launcher wanted, "file": what
+    the file then held}, as TOML literals. Returns (new state, kept): `kept` names the settings whose value in
+    eatlead.toml isn't the launcher's."""
+    last_launcher, last_file = (state or {}).get("launcher", {}), (state or {}).get("file", {})
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []
+    table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+    found = {}
+    for i in range(table):
+        m = _TOML_LINE.match(lines[i])
+        if m and not lines[i].lstrip().startswith("#"):
+            found[m.group(1)] = (i, _toml_value(m.group(2)))
+    new_launcher, new_file, kept, added = {}, {}, [], []
+    for name, value in wanted.items():
+        want = toml_literal(value)
+        new_launcher[name] = want
+        if name not in found or found[name][1] is None:
+            if name in found:
+                lines[found[name][0]] = f"{name} = {want}"
+            else:
+                added.append(f"{name} = {want}")
+            new_file[name] = want
+            continue
+        index, current = found[name]
+        have = toml_literal(current)
+        launcher_changed = name not in last_launcher or want != last_launcher[name]
+        if launcher_changed or have == want:
+            if have != want:
+                lines[index] = f"{name} = {want}"
+            new_file[name] = want
+        else:
+            new_file[name] = have  # changed in eatlead.toml (now or before), not in the launcher since: keep it
+            kept.append(name)
+    if added:
+        head = lines[:table]
+        if not head:
+            head = ["# Runtime settings. The launcher writes its own settings here; a setting changed here is kept",
+                    "# until it's changed again in the launcher."]
+        lines = head + added + lines[table:]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"launcher": new_launcher, "file": new_file}, kept
 
 
 def game_env(s):
@@ -383,11 +504,19 @@ def game_env(s):
     env = {}
     k = SCALE_FACTOR.get(s.get("render_scale"), 1)
     env["BOTS_GFX_RENDER_SCALE"] = f"{k:g}"
-    if s.get("aa") in FXAA_MODE:
-        env["BOTS_GFX_FXAA"] = FXAA_MODE[s["aa"]]
+    # Always set, so a value left in the environment can't override the launcher.
+    env["BOTS_GFX_FXAA"] = "1" if s.get("aa") == "FXAA" else "0"
     aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
     if aniso:
         env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
+    # Render threads: the draw-recording thread (0093) and the texture worker (0099). Always set, so a value left in
+    # the environment can't override the launcher.
+    threads = render_thread_count(s.get("render_threads"))
+    env["BOTS_GFX_RECORD_THREAD"] = "1" if threads >= 2 else "0"
+    env["BOTS_GFX_WORKER"] = "1" if threads >= 3 else "0"
+    # The renderer's status lines (native-plugin/patches/0122): every 600 frames (10 s at 60 FPS) with Detailed
+    # logs, else every 3600 (a minute). They were most of a long session's log.
+    env["BOTS_GFX_STATS_FRAMES"] = "600" if s.get("detailed_logs") else "3600"
     return env
 
 
@@ -548,11 +677,12 @@ def dropdown(parent, bg, labels, current, choose, width=None):
     return holder
 
 
-def button_group(parent, bg, labels, current, choose, var, per_row=5):
+def button_group(parent, bg, labels, current, choose, var, per_row=5, width=1):
     """A toggle button group: joined buttons, one per label, the current one lit, sharing the control column
     equally; more than per_row wrap to another row. current() gives the lit button's index, choose(i) picks one;
     redrawn whenever var changes. Click a button, or Left/Right when the group has focus (Space moves to the next
-    one). The returned frame's set_labels(labels) replaces the buttons (lists that change with other settings)."""
+    one). The returned frame's set_labels(labels) replaces the buttons (lists that change with other settings).
+    width: each button's width in characters, for a group that isn't in a settings grid (the header)."""
     holder = tk.Frame(parent, bg=BORDER, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
                       highlightcolor=ACCENT_HOVER, takefocus=1)
     buttons = []
@@ -584,7 +714,7 @@ def button_group(parent, bg, labels, current, choose, var, per_row=5):
             row, col = divmod(i, cols)
             # the last button of a short last row takes the rest of the row
             span = cols - col if i == len(new) - 1 else 1
-            b = tk.Label(holder, text=label, font=("Segoe UI", 9), width=1, pady=2, cursor="hand2")
+            b = tk.Label(holder, text=label, font=("Segoe UI", 9), width=width, pady=2, cursor="hand2")
             b.grid(row=row, column=col, columnspan=span, sticky="nsew", padx=(1 if col else 0, 0),
                    pady=(1 if row else 0, 0))
             b.bind("<Button-1>", lambda _, i=i: pick(i))
@@ -635,8 +765,10 @@ def slide_switch(parent, v, bg):
 # so existing settings keep working). Translated with tr_label.
 CHOICE_LABELS = {
     "resolution": {RESOLUTIONS[0]: "720p", RESOLUTIONS[1]: "1080p", RESOLUTIONS[2]: "1440p", RESOLUTIONS[3]: "4K"},
-    "render_scale": {SCALES[0]: "720p", SCALES[1]: "1440p", SCALES[2]: "2160p"},
-    "aa": {AA[0]: "Off", AA[1]: "FXAA", AA[2]: "FXAA strong"},
+    "render_scale": {SCALES[0]: "720p", SCALES[1]: "1080p", SCALES[2]: "1440p", SCALES[3]: "2160p"},
+    "aa": {AA[0]: "Off", AA[1]: "FXAA"},
+    "render_threads": {RENDER_THREADS[1]: "1"},
+    "language": {"English": "EN", "German": "DE", "French": "FR", "Spanish": "ES", "Italian": "IT"},
     "fps": {FPS[0]: "30", FPS[1]: "60"},
     "fps_counter": {FPS_COUNTER[0]: "Off", FPS_COUNTER[1]: "FPS", FPS_COUNTER[2]: "Detailed"},
     "texture_filtering": {TEXTURE_FILTERING[0]: "Original", TEXTURE_FILTERING[1]: "4x", TEXTURE_FILTERING[2]: "8x",
@@ -674,12 +806,14 @@ class SettingsView(tk.Frame):
         tk.Label(head, text="EAT LEAD", font=("Impact", 26), fg=ACCENT_HOVER, bg=BG).pack(side="left")
         tk.Label(head, text="The Return of Matt Hazard", font=("Segoe UI", 11), fg=DIM, bg=BG
                  ).pack(side="left", anchor="s", padx=(12, 0), pady=(0, 6))
+        # The launcher's language: Game (the same as the game's) | EN | DE | FR | ES | IT.
         choices = ["same"] + list(launcher_text.LANGUAGE_CODES)
-        names = [tr("Same as game")] + [launcher_text.NATIVE_NAMES[c] for c in launcher_text.LANGUAGE_CODES]
+        names = [tr("Game")] + [c.upper() for c in launcher_text.LANGUAGE_CODES]
         current = self.s.get("launcher_language", "same")
         self.vars["launcher_language"] = tk.StringVar(value=current if current in choices else "same")
-        dropdown(head, BG, names, lambda: choices.index(self.vars["launcher_language"].get()),
-                 lambda i: self._launcher_language(choices[i]), width=16).pack(side="right", anchor="s")
+        button_group(head, BG, names, lambda: choices.index(self.vars["launcher_language"].get()),
+                     lambda i: self._launcher_language(choices[i]), self.vars["launcher_language"],
+                     per_row=len(names), width=5).pack(side="right", anchor="s")
         tk.Label(head, text=tr("Launcher language"), font=("Segoe UI", 9), fg=DIM, bg=BG
                  ).pack(side="right", anchor="s", padx=(16, 6), pady=(0, 2))
         tk.Label(head, text=tr("Launcher {version}", version=VERSION), font=("Segoe UI", 9), fg=DIM, bg=BG
@@ -730,9 +864,12 @@ class SettingsView(tk.Frame):
         self._button_stack(box, 2, [(tr("Open logs"), self.open_logs),
                                     (tr("Save crash report"), self.crash_report),
                                     (tr("Check for updates"), lambda: self.check_updates(manual=True))])
-        self._subheading(box, 4, "Game")
-        self._combo(box, 5, "language", "Game language", list(LANGUAGES))
-        note(box, 6, "The game's voices, subtitles and text. The achievement names follow it too.")
+        self._toggle(box, 4, "detailed_logs", "Detailed logs")
+        note(box, 5, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
+                     "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
+        self._subheading(box, 6, "Game")
+        self._choice(box, 7, "language", "Game language", list(LANGUAGES))
+        note(box, 8, "The game's voices, subtitles and text. The achievement names follow it too.")
 
         box = self._page("Display")
         self._toggle(box, 0, "fullscreen", "Fullscreen")
@@ -753,6 +890,10 @@ class SettingsView(tk.Frame):
         note(box, 1, "Black and white stay as they are.")
         self._choice(box, 2, "texture_filtering", "Texture filtering", TEXTURE_FILTERING)
         note(box, 3, "Keeps floors and walls sharp at an angle. The HUD and text keep the game's own filtering.")
+        self._choice(box, 4, "render_threads", "Render threads", RENDER_THREADS)
+        note(box, 5, tr("2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on "
+                        "a third thread, for fewer hitches when areas load. Auto picks {n} on this PC. Go back to 1 "
+                        "if the picture flickers or objects go missing.", n=auto_render_threads()))
 
         box = self._page("Controls")
         self._choice(box, 0, "pad_prompts", "Button prompts", PAD_PROMPTS)
@@ -761,7 +902,6 @@ class SettingsView(tk.Frame):
         self._slider(box, 2, "deadzone", "Extra stick dead zone (%)", 0, 40, 1)
         note(box, 3, "On top of the game's own; raise it if the camera or Matt drifts on his own. 0: the game's alone.")
         self._slider(box, 4, "vibration_strength", "Controller vibration (%, 0 = off)", 0, 100, 5)
-        self._toggle(box, 5, "menu_b_quit", "B (circle) on the main menu quits the game")
 
         box = self._page("Saves", scroll=False)
         line = tk.Frame(box, bg=PANEL)
@@ -806,7 +946,8 @@ class SettingsView(tk.Frame):
             row += 2
         note(box, row, "Eat Lead: The Return of Matt Hazard is a trademark of its owners. This project is not "
                        "affiliated with or endorsed by its publisher, its developer or Microsoft.")
-        self.show_tab(self.s.get("tab") if self.s.get("tab") in TABS else "Display")
+        # Game files when the launcher opens; the same tab when it's drawn again (a launcher language change).
+        self.show_tab(self.s.get("tab") if settings and self.s.get("tab") in TABS else "Game files")
 
         foot = tk.Frame(self, bg=BG)
         foot.pack(side="bottom", fill="x", padx=28, pady=18)
@@ -1302,15 +1443,26 @@ class SettingsView(tk.Frame):
                                                 "Reinstall to rebuild the game."))
             return
         log = logs_dir(self.info) / "game.log"
-        args = [str(exe), "--game_data_root", str(game)] + \
-            game_args(s, (self.winfo_screenwidth(), self.winfo_screenheight())) + ["--log_file", str(log)]
+        rotate_game_log(log)
+        screen = (self.winfo_screenwidth(), self.winfo_screenheight())
+        try:
+            s["toml_written"], kept = sync_game_toml(exe.parent / "eatlead.toml", game_cvars(s, screen),
+                                                     s.get("toml_written") or {})
+        except OSError as e:
+            messagebox.showerror(tr("Play"), tr("Couldn't write the game's settings file, eatlead.toml ({error}). Is "
+                                                "the game already running?", error=e))
+            return
+        save_settings(s)
+        self.saved = self._snapshot()
+        args = [str(exe), "--game_data_root", str(game)] + game_args(s, screen) + ["--log_file", str(log)]
         try:
             # The working folder is the exe's: the renderer finds its images there (hints\, prompts\).
             start_game(args, exe.parent, game_env(s))
         except OSError as e:
             messagebox.showerror(tr("Play"), tr("Couldn't start the game: {error}", error=e))
             return
-        self.status.set(tr("Game started."))
+        self.status.set(tr("Game started.") + (" " + tr("From eatlead.toml: {names}", names=", ".join(kept))
+                                                if kept else ""))
         if s["close_on_play"]:
             self.after(800, self.winfo_toplevel().destroy)
 

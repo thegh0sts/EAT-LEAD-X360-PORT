@@ -1,0 +1,106 @@
+Diagnostic for the Eat Lead cyan cinematic: in a trace, each resolved texture's host image (format, size, red/blue
+swap, view swizzle), and BOTS_TRACE_SNAP=<pixel shader hash> to save what those draws sample as trace-snap-*.ppm.
+
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+index ba51db6..513773a 100644
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -1197,6 +1197,7 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+       bool memoize = false;
+       VkImageView view = VK_NULL_HANDLE;
+       const char* source = "null";
++      std::string traced_resolved_info;
+       // As the SDK's AreDimensionsCompatible: 3D-or-stacked fetches have a 2D array binding (stacked data) and a 3D
+       // one, and the shader picks by the fetch's dimension; the binding that does not match gets the null image.
+       Image* null_image = binding.dimension == xe::FetchOpDimension::k3DOrStacked ? &null_3d_
+@@ -1234,6 +1235,40 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+         texture_swizzles[binding.fetch_constant] = swizzle;
+         texture_signs[binding.fetch_constant] = rg::texture_util::SwizzleSigns(fetch);
+         source = resolved->format == VK_FORMAT_R32_SFLOAT ? "depth" : "rt";
++        // Eat Lead (0126, diagnostic): in a trace, the host image behind a resolved texture, and with
++        // BOTS_TRACE_SNAP=<pixel shader hash> a copy of it as the draw sees it (written at the next present as
++        // trace-snap-<draw>-t<n>-<address>.ppm).
++        if (trace) {
++          traced_resolved_info = fmt::format("[host vkfmt {} {}x{} swapped {} view sw {:o} fetch sw {:o} exp {}]",
++                                             int(resolved->format), resolved->width, resolved->height,
++                                             int(resolved->swapped), swizzle, uint32_t(fetch.swizzle),
++                                             int(fetch.exp_adjust));
++        }
++        static const uint64_t snap_ps = [] {
++          const char* v = std::getenv("BOTS_TRACE_SNAP");
++          return v ? uint64_t(std::strtoull(v, nullptr, 16)) : uint64_t(0);
++        }();
++        if (trace_frames_left_ > 0 && snap_ps && pshader && pshader->ucode_data_hash() == snap_ps &&
++            trace_snaps_.size() < 16) {
++          auto snap = std::make_unique<Image>();
++          if (CreateImage(*snap, resolved->format, resolved->width, resolved->height, false,
++                          VK_IMAGE_VIEW_TYPE_2D_ARRAY)) {
++            BeginCommands(kGpuTexture);
++            EndRendering("trace snap");
++            Image* const read = resolved;
++            Image* const write = snap.get();
++            Access({&read, 1}, {&write, 1});
++            const VkImageCopy region{{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0},
++                                     {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0},
++                                     {resolved->width, resolved->height, 1}};
++            Rec([this, src = resolved->image, dst = snap->image, region](VkCommandBuffer cmd) {
++              vk_.vkCmdCopyImage(cmd, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
++            });
++            trace_snaps_.push_back({std::move(snap), fmt::format("trace-snap-{}-t{}-{:08X}.ppm", stats_.draws + 1,
++                                                                 uint32_t(binding.fetch_constant),
++                                                                 uint32_t(fetch.base_address) << 12)});
++          }
++        }
+       } else {
+         uint32_t swizzle = xe::XE_GPU_TEXTURE_SWIZZLE_RGBA;
+         texture_view_texture_ = nullptr;
+@@ -1298,6 +1333,7 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+           }
+         }
+         trace_textures += t;
++        trace_textures += traced_resolved_info;
+       }
+     }
+     return std::span<const VkImageView>(views.data(), n);
+diff --git a/src/gfx/vk/present.cpp b/src/gfx/vk/present.cpp
+index aba93f6..93fc594 100644
+--- a/src/gfx/vk/present.cpp
++++ b/src/gfx/vk/present.cpp
+@@ -541,6 +541,24 @@ bool Renderer::Present(uint32_t address, VkImage target, VkImageView target_view
+         }
+       }
+     }
++    // Eat Lead (0126): the BOTS_TRACE_SNAP copies (draw.cpp).
++    for (auto& [snap, name] : trace_snaps_) {
++      std::vector<uint8_t> rgb;
++      uint32_t w = 0, h = 0;
++      if (ReadImage(*snap, rgb, w, h)) {
++        if (std::FILE* f = std::fopen(name.c_str(), "wb")) {
++          std::fprintf(f, "P6\n%u %u\n255\n", w, h);
++          std::fwrite(rgb.data(), 1, rgb.size(), f);
++          std::fclose(f);
++          std::fprintf(stderr, "trace snap: %s (vkfmt %d)\n", name.c_str(), int(snap->format));
++        }
++      }
++    }
++    if (!trace_snaps_.empty()) {
++      static std::vector<std::unique_ptr<Image>> keep;  // not freed: a diagnostic, at most 16 per trace
++      for (auto& [snap, name] : trace_snaps_) keep.push_back(std::move(snap));
++      trace_snaps_.clear();
++    }
+   }
+ 
+   BeginCommands(kGpuPresent);
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+index 6cb550e..c8fc796 100644
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -410,6 +410,8 @@ class Renderer : public Pm4Sink {
+   void Access(std::span<Image* const> reads, std::span<Image* const> writes);
+   std::vector<const Image*> written_since_barrier_, read_since_barrier_;
+   std::vector<Image*> draw_reads_;  // resolve destinations the current draw samples
++  // Eat Lead (0126, diagnostic): BOTS_TRACE_SNAP copies of sampled resolve images, written at the next present.
++  std::vector<std::pair<std::unique_ptr<Image>, std::string>> trace_snaps_;
+   // GPU timing (BOTS_GPU_TIMING=1): a timestamp whenever the kind of work being recorded changes; each span is
+   // added to stats_.gpu_ns[kind] once its submission completes. BeginCommands marks its caller's kind.
+  public:

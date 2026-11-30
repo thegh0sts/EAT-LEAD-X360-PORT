@@ -166,6 +166,89 @@ class XisoReader:
         return len(entries)
 
 
+class FolderSource:
+    """An already-extracted game folder (default.xex, Games\\...), read like XisoReader: walk() lists it,
+    extract() copies from it. For players who extracted their disc before (extract-xiso, an older install).
+    From the Bourne port (0.3.8)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def close(self):
+        pass
+
+    def walk(self):
+        """Yield (relative_path, is_dir, None, file_size), parents before their contents."""
+        for here, dirs, files in os.walk(self.path):
+            dirs.sort()
+            rel_dir = Path(here).relative_to(self.path).as_posix()
+            prefix = "" if rel_dir == "." else rel_dir + "/"
+            for d in dirs:
+                yield prefix + d, True, None, 0
+            for f in sorted(files):
+                yield prefix + f, False, None, (Path(here) / f).stat().st_size
+
+    def extract(self, dest: Path, progress, skip=("$SystemUpdate",), only=None):
+        """Copy the folder (or, with `only`, just those relative paths) into dest."""
+        entries = [e for e in self.walk() if e[0].split("/")[0] not in skip]
+        if only is not None:
+            entries = [e for e in entries if e[0] in only]
+        total = sum(e[3] for e in entries if not e[1]) or 1
+        done = 0
+        for rel, is_dir, _start, size in entries:
+            target = dest / rel
+            if is_dir:
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path / rel, "rb") as src, open(target, "wb") as out:
+                while True:
+                    chunk = src.read(8 << 20)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    progress(done / total, rel)
+            if target.stat().st_size != size:
+                raise InstallError(tr("Couldn't copy {file} from the game folder.", file=rel))
+        return len(entries)
+
+
+def game_folder(path: Path):
+    """The extracted game folder a chosen path means: the folder itself when it holds default.xex, the folder of a
+    chosen default.xex, or the one subfolder holding default.xex (a folder the game was extracted into). None when
+    there's none."""
+    if path.is_file():
+        return path.parent if path.name.lower() == "default.xex" else None
+    if not path.is_dir():
+        return None
+    if (path / "default.xex").is_file():
+        return path
+    try:
+        inner = [d for d in path.iterdir() if d.is_dir() and (d / "default.xex").is_file()]
+    except OSError:
+        return None
+    return inner[0] if len(inner) == 1 else None
+
+
+def open_source(path: Path):
+    """The game's source: a disc image (XisoReader) or an extracted game folder (FolderSource)."""
+    folder = game_folder(path)
+    if folder is not None:
+        return FolderSource(folder)
+    return XisoReader(path)
+
+
+def sdk_codegen(sdk: Path):
+    """The SDK's code generator: bin\\rexglue.exe from a Release build (bundles up to el3, the stock SDK), or
+    bin\\rexgluerd.exe from the RelWithDebInfo-only builds (el4 on; tools\\sdk-patches\\0016). None if neither."""
+    for name in ("rexglue.exe", "rexgluerd.exe"):
+        exe = sdk / "bin" / name
+        if exe.is_file():
+            return exe
+    return None
+
+
 def xex_title_id(path: Path) -> int:
     with open(path, "rb") as f:
         head = f.read(0x8000)
@@ -386,6 +469,18 @@ class Installer:
         self.log(f"Game files checked: {files} files, {len(entries) - files} folders"
                  f" ({made} folder(s) created, {len(bad)} file(s) restored)")
 
+    def source_is_install(self) -> bool:
+        """Whether the chosen source is the install's own game folder (or inside it): then it must never be
+        deleted and extracted again over itself."""
+        folder = game_folder(self.iso)
+        if folder is None:
+            return False
+        try:
+            folder, game = folder.resolve(), self.game.resolve()
+        except OSError:
+            return False
+        return folder == game or game in folder.parents
+
     def extract_game(self):
         xex = self.game / "default.xex"
         if xex.exists() and (self.game / "Games").exists():
@@ -395,21 +490,31 @@ class Installer:
                 same_game = False
             if same_game:
                 self.log("Game files already extracted, skipping.")
-                reader = XisoReader(self.iso)
+                if self.source_is_install():
+                    return  # the install's own game folder chosen as the source: nothing to compare it with
+                reader = open_source(self.iso)
                 try:
                     self.verify_game(reader)
                 finally:
                     reader.close()
                 return
+        if self.source_is_install():
+            raise InstallError(tr("The chosen game folder is the install's own game folder, and it's incomplete. "
+                                  "Choose your disc image or another copy of the game."))
         self.status(tr("Reading your disc image..."))
-        reader = XisoReader(self.iso)
+        reader = open_source(self.iso)
         try:
             names = {e[0].lower() for e in reader.walk() if "/" not in e[0]}
             if "default.xex" not in names:
                 raise InstallError(tr("This disc image has no default.xex. Is it an Xbox 360 game disc?"))
+            if isinstance(reader, FolderSource) and xex_title_id(reader.path / "default.xex") != TITLE_ID:
+                tid = xex_title_id(reader.path / "default.xex")  # check before copying gigabytes
+                raise InstallError(tr("This disc image is a different game (title ID {id}).\nThis installer needs Eat "
+                                      "Lead: The Return of Matt Hazard (title ID 445007EB).", id=f"{tid:08X}"))
             if self.game.exists():
                 shutil.rmtree(self.game)
-            self.status(tr("Extracting game files..."))
+            copying = isinstance(reader, FolderSource)
+            self.status(tr("Copying game files...") if copying else tr("Extracting game files..."))
             prog = self.stage(0.02, 0.30)
             last = [0.0]
 
@@ -417,7 +522,8 @@ class Installer:
                 if frac - last[0] > 0.002:
                     last[0] = frac
                     prog(frac)
-                    self.status(tr("Extracting game files... {percent}%", percent=f"{frac * 100:.0f}"))
+                    self.status(tr("Copying game files... {percent}%", percent=f"{frac * 100:.0f}") if copying else
+                                tr("Extracting game files... {percent}%", percent=f"{frac * 100:.0f}"))
             n = reader.extract(self.game, p)
             self.log(f"Extracted {n} entries to {self.game}")
             self.verify_game(reader)
@@ -494,7 +600,9 @@ class Installer:
             # (the stock download, or an older bundle) is replaced; the marker file says which.
             marker = self.sdk_dir / ".eatlead-sdk"
             current = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
-            if root and current == bundled.name:
+            # Also unpacked again when its code generator is missing (an interrupted unpack, or a bundle built
+            # without it).
+            if root and current == bundled.name and sdk_codegen(root):
                 self.log(f"ReXGlue SDK already present: {root} ({bundled.name})")
                 return root
             self.status(tr("Unpacking the ReXGlue SDK..."))
@@ -585,8 +693,8 @@ class Installer:
         base = f'call "{vcvars}" >nul && cd /d "{self.project}" && '
         # Code generation must run before CMake configures: the project only adds the
         # generated sources to the build if generated/default/sources.cmake already exists.
-        rexglue = sdk / "bin" / "rexglue.exe"
-        if not rexglue.exists():
+        rexglue = sdk_codegen(sdk)
+        if not rexglue:
             raise InstallError(tr("The ReXGlue SDK is missing bin\\rexglue.exe."))
         self.status(tr("Recompiling the game code (a few minutes, the bar won't move much)..."))
         self.ui.put(("progress", 0.49))
@@ -781,7 +889,8 @@ class InstallView(tk.Frame):
 
         self.iso_var = tk.StringVar(value=iso)
         self.dir_var = tk.StringVar(value=str(default_dir or DEFAULT_DIR))
-        self._row(tr("1  Choose your game disc image"), self.iso_var, tr("Choose ISO..."), self.pick_iso)
+        self._row(tr("1  Choose your game disc image (or an extracted game folder)"), self.iso_var, tr("Choose ISO..."),
+                  self.pick_iso, tr("Folder..."), self.pick_folder)
         self._row(tr("2  Install location"), self.dir_var, tr("Change..."), self.pick_dir)
 
         tk.Label(self, text=tr("The installer reads your ISO and builds the game on this PC. If this PC doesn't "
@@ -790,7 +899,7 @@ class InstallView(tk.Frame):
                                "permission), so the first install can take a while."), font=("Segoe UI", 9), fg=DIM, bg=BG, wraplength=690,
                  justify="left").pack(anchor="w", pady=(14, 4), **pad)
 
-        self.status_var = tk.StringVar(value=tr("Choose your ISO, then click Install."))
+        self.status_var = tk.StringVar(value=tr("Choose your ISO (or game folder), then click Install."))
         tk.Label(self, textvariable=self.status_var, font=("Segoe UI", 11, "bold"), fg=FG, bg=BG,
                  wraplength=690, justify="left").pack(anchor="w", pady=(16, 6), **pad)
         self.bar = ttk.Progressbar(self, style="Bar.Horizontal.TProgressbar", maximum=1.0)
@@ -822,7 +931,7 @@ class InstallView(tk.Frame):
     def busy(self):
         return bool(self.worker and self.worker.is_alive())
 
-    def _row(self, label, var, btn, cmd):
+    def _row(self, label, var, btn, cmd, btn2=None, cmd2=None):
         tk.Label(self, text=label, font=("Segoe UI", 12, "bold"), fg=FG, bg=BG
                  ).pack(anchor="w", padx=28, pady=(18, 4))
         f = tk.Frame(self, bg=BG)
@@ -831,12 +940,20 @@ class InstallView(tk.Frame):
                  ).pack(side="left", fill="x", expand=True, ipady=6)
         tk.Button(f, text=btn, command=cmd, font=("Segoe UI", 11), width=12, bd=0, pady=5
                   ).pack(side="left", padx=(10, 0))
+        if btn2:
+            tk.Button(f, text=btn2, command=cmd2, font=("Segoe UI", 11), width=10, bd=0, pady=5
+                      ).pack(side="left", padx=(6, 0))
 
     def pick_iso(self):
         p = filedialog.askopenfilename(title=tr("Choose your game disc image"),
                                        filetypes=[(tr("Disc images"), "*.iso"), (tr("All files"), "*.*")])
         if p:
             self.iso_var.set(p)
+
+    def pick_folder(self):
+        p = filedialog.askdirectory(title=tr("Choose the folder you extracted the game into (it has default.xex)"))
+        if p:
+            self.iso_var.set(str(Path(p)))
 
     def pick_dir(self):
         p = filedialog.askdirectory(title=tr("Choose install location"))
@@ -866,8 +983,14 @@ class InstallView(tk.Frame):
             return start_game([self.exe, "--game_data_root", self.game, "--gpu_plugin", default_plugin(self.exe)],
                               Path(self.exe).parent)
         iso = Path(self.iso_var.get().strip('" '))
-        if not iso.is_file():
-            messagebox.showerror(tr("Choose ISO"), tr("Choose your game's .iso file first."))
+        if iso.is_dir() and game_folder(iso) is None:
+            messagebox.showerror(tr("Choose ISO"), tr("This folder has no default.xex. Choose the folder you "
+                                                      "extracted the game disc into (it has default.xex and "
+                                                      "Games), or your .iso file."))
+            return
+        if not iso.is_file() and not iso.is_dir():
+            messagebox.showerror(tr("Choose ISO"), tr("Choose your game's .iso file (or extracted game folder) "
+                                                      "first."))
             return
         root = Path(self.dir_var.get().strip('" '))
         bad = sorted(set(str(root)) & set("[]*?;#$%!&^`~'"))

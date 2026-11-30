@@ -33,7 +33,8 @@ else()
     add_executable(eatlead ${EATLEAD_SOURCES})
 endif()
 
-rexglue_setup_target(eatlead GPU_PLUGINS xenos)
+# No Xenos plugin: the game uses the native renderer only, and the SDK is built without it (tools\sdk-patches\0016).
+rexglue_setup_target(eatlead)
 target_compile_definitions(eatlead PRIVATE EATLEAD_VERSION="${EATLEAD_RELEASE}")
 
 # Skullburglar's native renderer plugin (--gpu_plugin=native, the default), when the SDK was built

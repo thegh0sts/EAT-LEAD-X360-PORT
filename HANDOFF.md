@@ -6,23 +6,112 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-11-20)
+## Resume here (updated 2026-11-30 23:00)
 
-- **State:** v0.1.0 committed and pushed (commit `4f9c342`); the GitHub release itself not created yet (the
-  cloud session can't push tags or create releases: run `gh release create v0.1.0` on the PC when ready). Work
-  paused on 2026-11-19 ("leave it for now") to go back to 007.
-- **SDK patch 0013, texture exponent bias** (added 2026-11-20, found in the 007 port): the SDK's SPIR-V
-  translator read a texture fetch's exp_adjust from fetch constant word 4 (inside the LOD bias) instead of word 3.
-  `tools/sdk-patches/0013-texture-exp-adjust-word.patch`, SDK tag **own13** (`tools/build_sdk.bat`), SDK bundle
-  **el2** (`installer/build_installer.bat`). Eat Lead looked right without it. **To do, not tested yet:** pull,
-  run `tools\build_native.bat`, delete the native pipeline cache (`Documents\eatlead\cache\native`), rebuild,
-  check the game still looks right, then rebuild the installer before the 0.1.0 release.
-- **Shared SDK folder `C:\rexglue-src`:** whichever port built last decides its patches (007: own13 + native
-  0001-0019; Bourne: tbc12 + native 0001-0012; Eat Lead: own13 + native 0001-0015). Eat Lead and 007 share the tag
-  own13 because their SDK patch sets are the same code. Run Eat Lead's `tools\build_native.bat` before rebuilding
-  Eat Lead, then check the renderer DLL's date next to the exe.
-- **Open items:** release; full install from a disc image untested; decal-on-decal flicker; fractional render
-  scales (1.5x); "Press OPTIONS to start" in the other languages.
+- **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
+- **Bringing over 007's renderer work, one area at a time (user, 29 Nov).** Eat Lead's native patches 0001-0015 and
+  SDK patches 0001-0013 were byte-for-byte 007's (except 0013's hint size limit), so 007's later patches stack on top
+  in 007's order. Areas: (1) 0016-0029 + SDK 0014: correctness and render scale (point lists, shaders copied at load,
+  plain upscale, render-scale texture weights, resolve into a taller texture, shadow/depth guest weights) and the
+  first draw-CPU round (0028, 0029); 007-only bits (0021/0022 texture replacement lists, 0027 fastfile shader refs)
+  ride along inert. (2) 0090-0100 + SDK 0016: draw memo, recording thread, index table, texture reload hash, texture
+  worker, trace-now, keyboard prompt lists. (3) 0102-0114 + SDK 0029-0031: upload hoisting / worker, PM4 fast path,
+  hot pages, draw trims. (4) 0115-0121 + SDK 0032: push descriptors, extended dynamic state (off), decal depth slack,
+  SMAA. Each needs build_native + a check in game (1x and 2x; the 4-target deferred scene in two tiles is what 007
+  never had). **Numbering (30 Nov):** native patches keep 007's numbers (0090-0100, 0102-0121, 0122 stats interval), so
+  Eat Lead's set is 007's set; SDK patches 0015/0016 are Eat Lead's own numbers for the Bourne ports below, so 007's
+  SDK 0029-0032 will get the next free numbers here (0017 on).
+- **Area 2 written (30 Nov 20:10, not built; on top of area 1 and the Bourne ports):** 007's native 0090-0100
+  copied unchanged: 0090 frame capture (BOTS_GFX_CAPTURE; native-plugin/CMakeLists.txt now lists
+  src/gfx/frame_capture.cpp), 0091 CP profile, 0092 draw memo (on; BOTS_GFX_DRAW_MEMO=0 off), 0093 recording
+  thread (BOTS_GFX_RECORD_THREAD=1), 0094 index table (BOTS_GFX_INDEX_FLAT=0 off), 0095 texture reload hash
+  (BOTS_GFX_RELOAD_HASH=0 off), 0096 two-line hints, 0097 trace-now, 0098 keyboard prompt lists (inert without
+  prompts/keyboard.txt), 0099 texture worker (BOTS_GFX_WORKER=1), 0100 vertex shaders in traces. Checked: all apply
+  in order on Skullburglar 67aacb2 after 0001-0029, then 0122. No SDK patch needed (0098's keyboard detection is game
+  code in 007). Launcher Graphics **Render threads** Auto / 1 / 2 / 3 (Auto: 3 with >= 8 logical processors, 2 with
+  >= 4), always sets BOTS_GFX_RECORD_THREAD and BOTS_GFX_WORKER; translated. **Test:** build_native + game build,
+  delete `Documents\eatlead\cache\native`, play at 2x with render threads 1 then 3 (env vars, or the launcher):
+  same picture, no flicker or missing objects; FPS counter Detailed for the difference. Then area 3.
+- **Area 1 written (29 Nov 23:00, not built):** native-plugin/patches 0013 (007's: hint up to 256x48) and
+  0016-0029 copied from 007; tools/sdk-patches/0014-render-scale-texture-weights; OWN_PATCHES own14. Checked in the
+  cloud: all 29 native patches apply on Skullburglar 67aacb2, and Skullburglar's SDK patches + our 14 apply on SDK
+  v0.10.1. **Own SDK folder:** `C:\rexglue-src-eatlead` (build_sdk.bat / build_native.bat / build_installer.bat
+  defaults, README): the shared `C:\rexglue-src` let Bourne's builds replace Eat Lead's renderer. SDK bundle el3.
+  Test: `tools\build_native.bat` (first run clones and builds the SDK into the new folder), reconfigure with
+  `-DCMAKE_PREFIX_PATH=C:/rexglue-src-eatlead/rexglue-sdk/out/install/win-amd64`, build, delete
+  `Documents\eatlead\cache\native`, play the first level at 1x and 2x; also try 1.5x (BOTS_GFX_RENDER_SCALE=1.5):
+  0024's texture weights may or may not fix the green/orange stripes (those came from vPos, SDK 0012).
+- **Bourne 0.3.8 launcher/installer/SDK fixes ported (30 Nov, user: "get started with the same optimizations for eat
+  lead"; written to the PC, not built or run, uncommitted, on top of area 1):**
+  1. **Settings in `eatlead.toml`** (Bourne 8bcfc5b): `game_args` now returns only `--gpu_plugin native`;
+     `game_cvars(s, screen)` gives every launcher-owned cvar explicitly (fullscreen, resolution, video_mode_*,
+     window_*, vsync false, frame_rate, show_fps(_detail), achievement_popups, brightness, user_language,
+     left/right_stick_deadzone_percentage, vibration_strength, vibration, pad_prompts, menu_b_quit);
+     `sync_game_toml` writes them into `eatlead.toml` beside eatlead.exe before each Play. Most recent change wins:
+     a value edited by hand stays until that setting is changed in the launcher (state in settings.json
+     `toml_written`); the status line says "From eatlead.toml: ..." for kept values. Tested in the cloud (write,
+     hand edit kept, launcher change wins, other tables untouched). SDK patch **0015-config-before-paths** (Bourne's
+     0017: eatlead.toml read before the path settings).
+  2. **Install from an extracted game folder** as well as the ISO (Bourne 3ec89d8): FolderSource / game_folder /
+     open_source, `source_is_install` (the install's own game folder is never deleted or copied over itself),
+     title ID 445007EB checked before copying, **Folder...** button on the install screen. README updated.
+  3. **Fresh game.log each start** (previous kept as game.previous.log; the crash report also takes it, install.log
+     and eatlead.toml) and native patch **0122-stats-interval** (007's number; first written as 0030) (`BOTS_GFX_STATS_FRAMES`; launcher 3600, 600 with the
+     new Game files switch **Detailed logs**, default off).
+  4. **SDK without Xenos, RelWithDebInfo only:** SDK patch **0016-xenos-plugin-optional** (Bourne's 0018:
+     REXGLUE_BUILD_XENOS, codegen installed from RelWithDebInfo, MAP_IMPORTED_CONFIG fix); build_sdk.bat
+     `-DREXGLUE_BUILD_XENOS=OFF` for the native build, install folder wiped first, RelWithDebInfo only; OWN_PATCHES
+     **own16**; build_installer.bat leaves `share/vulkan` out, SDK bundle **el4**; CMakeLists
+     `rexglue_setup_target(eatlead)` (no `GPU_PLUGINS xenos`); installer `sdk_codegen()` finds rexglue.exe or
+     **rexgluerd.exe** and re-unpacks the bundle when the codegen is missing. `--gpu_plugin xenos` no longer exists
+     in these builds (it was a blank screen anyway).
+  Checked in the cloud: SDK patches 0001-0016 apply on v0.10.1 + Skullburglar's set; native 0001-0029 + 0122 apply on
+  Skullburglar 67aacb2; both Python files compile; new strings translated (launcher_text.py, from Bourne's).
+  **Test:** `tools\build_native.bat` (own16: full SDK rebuild), reconfigure + build the game; in the dev build the
+  codegen is now `bin\rexgluerd.exe`. Then `cd installer`, `build_installer.bat`, run `dist\EatLead.exe`: Play (check
+  eatlead.toml appears beside eatlead.exe in the install, game.log starts fresh), edit frame_rate in eatlead.toml by
+  hand and Play again (kept, status line says so), change FPS in the launcher (launcher wins); Game files ->
+  Reinstall (SDK el4 unpacked, codegen rexgluerd.exe found); a fresh install from **Folder...** with
+  `eatlead-game`. Expect the SDK zip around 35 MB (was ~57).
+- **Desktop shortcut fix (from 007's 0.2.1):** "Eat Lead: The Return of Matt Hazard.lnk" has a colon, which on NTFS
+  made an empty file "Eat Lead" with the shortcut in an alternate data stream (wouldn't open, no icon). Now
+  shortcut_name() = "Eat Lead - The Return of Matt Hazard.lnk", on the desktop Windows really uses
+  (SHGetFolderPath, desktop_dir(); OneDrive), the old leftover removed, icon falls back to the launcher exe, and the
+  log says where it went. The launcher's crash report also uses desktop_dir(). Existing installs: Reinstall.
+  **Missing on the PC (checked 30 Nov):** eatlead_installer.py still writes `Desktop\{APP_NAME}.lnk` and has no
+  shortcut_name()/desktop_dir(), and nothing on GitHub has it either: the change was lost. Redo it from 007's
+  qos_installer.py (or Bourne's) before the next release.
+- **Cyan cinematic after a checkpoint: FIXED (30 Nov 23:00, native 0127-tile-resolve-fit, user confirmed).**
+  An in-engine cinematic after the checkpoint autosave turned cyan at a camera cut and couldn't really be played on
+  (repeatable; v0.1.1 too; every renderer switch and the old 0001-0015 renderer the same; Xenia Canary fine).
+  **Cause:** the game copies its finished scene to two textures 4 KB apart, 1C05B000 (for the heat haze, ps
+  D685E0A94641A068, which samples it with a wobble) and, from the cut on, also 1C05A000. TiledResolveBase (patch
+  0012's tile rule: a resolve whose address falls inside an existing texture of the same format and size is a tile of
+  it) took the whole-frame copy to 1C05B000 as tile 1 (x 32) of the 1C05A000 texture, so the scene went there and
+  1C05B000 kept what was resolved to it earlier in the frame: a 512x512 16_16 shadow map (R16G16, host vkfmt 77). The
+  haze read that as colour (red ~0, green/blue ~1) and after the cut its quad covers the screen: cyan. **Fix (0127):**
+  TiledResolveBase gets the copied rect's end (guest x1/y1) and only takes a tile when the rect, moved to the tile's
+  place, fits in the enclosing texture (Eat Lead's 704 + 576 tiles and 007's 512x2048 shadow atlas still do).
+  **Wrong turns, for next time:** the grade lookup 09B4A000 (it held leftover memory but wasn't the cause), resolve
+  invalidation (0123-keep-unchanged-resolves, a fluke, removed), the gamma ramp (0124: a plain grey 256-entry table,
+  format 8888), render pass merging (0125: no draw samples its own target; ending the pass after each draw changed
+  nothing). An earlier probe trace looked normal only because it was taken before the cut. **What found it:** a
+  trace-now with BOTS_TRACE_PROBE while cyan (the pixel goes 0C0606 -> 00DDEE at the haze draw), then 0126's host
+  image info / BOTS_TRACE_SNAP on that draw (t3 = 512x512 vkfmt 77 instead of 1280x720 RGBA8).
+  **Diagnostic patches still in native-plugin/patches:** 0123-memexport-log (memexport / mode-skip logs,
+  BOTS_TRACE_PS_CONSTS), 0124-gamma-log (gamma state log at changes, BOTS_GFX_NO_GAMMA), 0125-split-passes
+  (self-sampling draw log, BOTS_GFX_SPLIT_PASSES), 0126-trace-snap (resolved texture host info in traces,
+  BOTS_TRACE_SNAP). Harmless when off, but 0124 and 0125 log a few lines per run: move them to
+  native-plugin\patches-off before a release unless still wanted. 0127 applies with or without them.
+- **1080p render resolution back (30 Nov 23:06):** at BOTS_GFX_RENDER_SCALE=1.5 the main menu and the checkpoint
+  cinematic look right with 0127 (user), so the 19 Nov 1.5x "cyan cutscene" was the same tile-resolve bug. Launcher
+  render resolution is 720p / 1080p / 1440p / 2160p again (SCALES, default still 2x; saved choices unchanged).
+- **Open items:** full install from a disc image untested; decal-on-decal flicker; other fractional scales untested;
+  "Press OPTIONS to start" in the other languages; .wmv videos; only the first level played.
+- **Release lessons (from Bourne 0.3.8):** bump the SDK bundle name (el4 -> el5 ...) for any SDK or renderer change
+  (the installer skips unpacking when `.eatlead-sdk` matches, and the game's rex_app.cpp comes from the SDK);
+  bump OWN_PATCHES when a patch's content changes; no parentheses in `rem` lines inside batch `if (...)` blocks;
+  test a release by rebuilding the installer and reinstalling (Play runs the install, not the repo build).
 
 ## Where things are
 
@@ -31,8 +120,9 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
 | Project folder | `%USERPROFILE%\source\repos\EAT-LEAD-X360-PORT` |
 | Game files (extracted disc) | `EAT-LEAD-X360-PORT\eatlead-game` (5.6 GB): `default.xex`, `Cinematics`, `Configurations`, `Games`, `LoadingScreens`, `Maps`, `Movies` (.wmv), `Regions`, `RenderConfig`, `Sounds`, `nxeart`, `$SystemUpdate` |
 | GitHub repository | thegh0sts/EAT-LEAD-X360-PORT |
-| SDK | ReXGlue v0.10.1 (`bd833a2`) with the project's `tools/sdk-patches` (0001-0013, tag own13), built by `tools/build_sdk.bat` / `build_native.bat` into `C:\rexglue-src\rexglue-sdk\out\install\win-amd64` |
-| Native renderer | Skullburglar at `67aacb28670077e839f84931dee9b162526bbdb2` with the project's `native-plugin/patches` 0001-0015 |
+| SDK | ReXGlue v0.10.1 (`bd833a2`) with the project's `tools/sdk-patches` (0001-0016, tag own16), built by `tools/build_sdk.bat` / `build_native.bat` into `C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64` (RelWithDebInfo only, no Xenos) |
+| Native renderer | Skullburglar at `67aacb28670077e839f84931dee9b162526bbdb2` with the project's `native-plugin/patches` (0001-0029, 0090-0100, 0122: 007's set and numbers, from the 007 port after 0015; 0123-0126 diagnostics, 0127 tile resolve fit: Eat Lead's own) |
+| Runtime settings | `eatlead.toml` beside `eatlead.exe` (the launcher writes it) |
 | User data | `Documents\eatlead` (saves, `cache\native` pipeline cache) |
 
 ## The game
@@ -100,15 +190,16 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   24 bits in the pixel shader (an SDK translator change, biased draws only).
 - **FPS counter**: `--show_fps` (and `--show_fps_detail`, `--brightness`, `--achievement_popups`), drawn by the
   native renderer as in Bourne.
-- **Xenos** (`--gpu_plugin xenos`): shows the menu, then a blank screen with audio still playing; no errors in
-  the log. Not looked into yet.
+- **Xenos** (`--gpu_plugin xenos`): showed the menu, then a blank screen with audio still playing; no errors in
+  the log. Never looked into; since 30 Nov the SDK is built without Xenos (SDK patch 0016), so it's gone. To try it
+  again, build the SDK with `-DREXGLUE_BUILD_XENOS=ON` and put `GPU_PLUGINS xenos` back in CMakeLists.txt.
 - **Lessons:** stage every file copy to the PC in a new folder (reusing a staging path once left an old file on
   the PC); check the renderer DLL's date next to the exe after an SDK rebuild.
 - **Launcher and installer** (`installer/`, 2026-11-19): `EatLead.exe` from the Bourne port's, slimmed to Eat Lead:
   native renderer only, Display (fullscreen, output and render resolution 1x-3x, FXAA, 30/60, FPS counter,
   achievement pop-ups), Graphics (brightness, texture filtering), Controls (button prompts Auto / PlayStation only /
   Xbox only, extra stick dead zone, vibration via `src/vibration.cpp`, B quits), Saves, Achievements, Save settings.
-  `build_installer.bat` packs the SDK built by `tools\build_native.bat` (bundle `el2` since 2026-11-20). Version
+  `build_installer.bat` packs the SDK built by `tools\build_native.bat` (bundle `el4` since 2026-11-30). Version
   0.1.0. Our own icon. First run (2026-11-19): at render scale 1.5 the main menu's model drew in green/orange
   stripes and a cutscene went cyan; at 2x both are right. The launcher offers 1x / 2x / 3x only (default 2x).
   Fractional scales would need vPos in whole guest pixels for those effects (SDK patch 0012 gives fractional ones).
@@ -118,20 +209,20 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
 
 ## Commands
 
-1. **Code generation on the PC** (x64 Native Tools prompt, in the project folder):
+1. **Code generation on the PC** (x64 Native Tools prompt, in the project folder; `rexglue.exe` with SDKs built
+   before own16):
    ```
-   C:\rexglue-src\rexglue-sdk\out\install\win-amd64\bin\rexglue.exe codegen eatlead_manifest.toml
+   C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64\bin\rexgluerd.exe codegen eatlead_manifest.toml
    ```
 2. **Build:**
    ```
    tools\build_native.bat
-   cmake --preset win-amd64-relwithdebinfo -DCMAKE_PREFIX_PATH=C:/rexglue-src/rexglue-sdk/out/install/win-amd64
+   cmake --preset win-amd64-relwithdebinfo -DCMAKE_PREFIX_PATH=C:/rexglue-src-eatlead/rexglue-sdk/out/install/win-amd64
    cmake --build out\build\win-amd64-relwithdebinfo
    ```
-3. **Run**, native renderer (the default), or Xenos to compare:
+3. **Run** (native renderer):
    ```
    out\build\win-amd64-relwithdebinfo\eatlead.exe --game_data_root eatlead-game
-   out\build\win-amd64-relwithdebinfo\eatlead.exe --game_data_root eatlead-game --gpu_plugin xenos
    ```
    Crashes on a missing function show an address: check it with `xexdump.py`/`ppcdis.py` and add it
    to `default_functions.toml`, as for Bourne.
@@ -141,6 +232,5 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
 ## Open questions
 
 - Whether the game's `.wmv` videos play under the SDK.
-- The Xenos blank screen after the menu (native works, so not urgent).
 - Does the game use setjmp/longjmp (as 007 does, for Com_Error)? If an error-recovery path crashes, set
   `setjmp_address`/`longjmp_address` in the codegen config (see the 007 handoff).

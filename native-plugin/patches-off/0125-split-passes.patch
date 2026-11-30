@@ -1,0 +1,63 @@
+Diagnostic for the Eat Lead cyan cinematic: log draws that sample their own target, and BOTS_GFX_SPLIT_PASSES=1
+(or a list of pixel shader hashes) to end the render pass after each such draw, as the trace probe does.
+
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+index 92fbd3a..ba51db6 100644
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -1961,6 +1961,21 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+   // since the last barrier (reopening the same attachments then always barriers: they count as written). An
+   // attachment sampled by its own pass is left as the guest had it.
+   Image* const pass_writes[5] = {pass.color[0], pass.color[1], pass.color[2], pass.color[3], pass.depth};
++  // Eat Lead (0125, diagnostic): a draw that samples one of its own targets (undefined in Vulkan inside a pass).
++  // Logged once per pixel shader, first 32.
++  {
++    static std::vector<uint64_t> logged;
++    for (Image* image : draw_reads_) {
++      if (std::ranges::find(pass_writes, image) == std::end(pass_writes)) continue;
++      const uint64_t ps_hash = pshader ? pshader->ucode_data_hash() : 0;
++      if (logged.size() < 32 && std::ranges::find(logged, ps_hash) == logged.end()) {
++        logged.push_back(ps_hash);
++        REXLOG_INFO("gfx native: draw {} samples its own target ({}x{} format {}) ps {:016X}", stats_.draws,
++                    image->width, image->height, int(image->format), ps_hash);
++      }
++      break;
++    }
++  }
+   std::erase_if(draw_reads_, [&](Image* image) { return std::ranges::find(pass_writes, image) != std::end(pass_writes); });
+   // The render area: this draw's bound and the surfaces' area hints (later draws mostly stay inside it; one that
+   // doesn't reopens the pass larger).
+@@ -2365,6 +2380,33 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+     }
+   }
+   if (trace_frames_left_ > 0 && attachments.color[0]) ProbeDraw(attachments.color[0]);
++  // Eat Lead (0125, diagnostic): BOTS_GFX_SPLIT_PASSES=1 ends the render pass after every draw, with a barrier on its
++  // target (what the trace probe does, which hides the cyan cinematic); or a comma-separated list of pixel shader
++  // hashes (hex) to do it only after those draws.
++  {
++    static const std::vector<uint64_t> split = [] {
++      std::vector<uint64_t> v;
++      const char* e = std::getenv("BOTS_GFX_SPLIT_PASSES");
++      if (!e || !*e) return v;
++      if (e[0] == '1' && e[1] == 0) return std::vector<uint64_t>{~0ull};
++      for (const char* p = e; *p;) {
++        char* end = nullptr;
++        const uint64_t h = std::strtoull(p, &end, 16);
++        if (end == p) break;
++        v.push_back(h);
++        p = *end == ',' ? end + 1 : end;
++      }
++      REXLOG_INFO("gfx native: BOTS_GFX_SPLIT_PASSES: {} pixel shaders", v.size());
++      return v;
++    }();
++    const uint64_t ps_hash = pshader ? pshader->ucode_data_hash() : 0;
++    if (!split.empty() && attachments.color[0] &&
++        (split[0] == ~0ull || std::ranges::find(split, ps_hash) != split.end())) {
++      EndRendering("split");
++      Image* target = attachments.color[0];
++      Access({&target, 1}, {});
++    }
++  }
+   if (trace) {
+     std::fprintf(stderr,
+                  "draw %llu: prim %u %s count %u mode %u rt0 %08X %ux%u%s ps %s blend %08X mask %X%s | depth %08X "

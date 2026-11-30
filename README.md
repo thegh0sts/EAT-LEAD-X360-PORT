@@ -10,7 +10,8 @@ renderer, at 30 or 60 FPS and up to 4K, with PlayStation button prompts for Play
 ## Installing (players)
 
 1. Download `EatLead.exe` from the [latest release](https://github.com/thegh0sts/EAT-LEAD-X360-PORT/releases/latest).
-2. Run it and pick your own Eat Lead Xbox 360 disc image (ISO). The installer reads it, installs the C++ build tools
+2. Run it and pick your own Eat Lead Xbox 360 disc image (ISO), or **Folder...** for a game you've already extracted
+   (the folder with `default.xex`; it's copied, never changed). The installer reads it, installs the C++ build tools
    if your PC doesn't have them (Windows asks for permission; several GB), builds the game on your PC and makes a
    desktop shortcut. It takes a while the first time; running it again resumes where it stopped.
 3. The same exe is the launcher afterwards: settings, **Save settings** and **Play**.
@@ -22,10 +23,15 @@ Needs Windows 10/11 (64-bit), a Vulkan GPU, about 25 GB free and your own copy o
 - **Display:** fullscreen, output resolution, render resolution (1280×720, 2560×1440, 3840×2160), FXAA, frame rate
   30 or 60 (the game's own 60 FPS mode, normal speed), FPS counter (with frame times, GPU, CPU and memory), hide
   achievement pop-ups.
-- **Graphics:** brightness, texture filtering.
-- **Controls:** button prompts (Auto / PlayStation only / Xbox only), extra stick dead zone, vibration strength, B
-  (circle) on the main menu quits.
+- **Graphics:** brightness, texture filtering, render threads (Auto / 1 / 2 / 3: drawing recorded on a second
+  thread, textures copied on a third).
+- **Controls:** button prompts (Auto / PlayStation only / Xbox only), extra stick dead zone, vibration strength.
 - **Saves**, **Achievements** (all 50, with icons and unlock dates).
+- **Game files:** detailed logs (the renderer's status lines every 10 s instead of every minute). Each start begins a
+  new `game.log`; the one before is kept as `game.previous.log`.
+
+The launcher writes its settings into `eatlead.toml` beside `eatlead.exe`. A value you change there by hand is kept
+until you change that setting in the launcher again.
 
 ### Known issues
 
@@ -47,12 +53,12 @@ built with this project's patches:
    tools\build_native.bat
    ```
    (SDK v0.10.1 plus `tools\sdk-patches`, and Skullburglar's native renderer plus `native-plugin\patches`,
-   into `C:\rexglue-src`.)
+   into `C:\rexglue-src-eatlead`.)
 2. Put the game's files (the extracted disc, with `default.xex`) in `eatlead-game\`.
 3. Generate the code and build:
    ```
-   C:\rexglue-src\rexglue-sdk\out\install\win-amd64\bin\rexglue.exe codegen eatlead_manifest.toml
-   cmake --preset win-amd64-relwithdebinfo -DCMAKE_PREFIX_PATH=C:/rexglue-src/rexglue-sdk/out/install/win-amd64
+   C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64\bin\rexgluerd.exe codegen eatlead_manifest.toml
+   cmake --preset win-amd64-relwithdebinfo -DCMAKE_PREFIX_PATH=C:/rexglue-src-eatlead/rexglue-sdk/out/install/win-amd64
    cmake --build out\build\win-amd64-relwithdebinfo
    ```
 4. Run:

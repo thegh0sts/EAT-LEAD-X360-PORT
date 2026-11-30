@@ -1,0 +1,70 @@
+Eat Lead: a whole-frame resolve to an address one 4 KB tile past another frame-sized texture is its own texture,
+not a tile of that one (TiledResolveBase now checks the copied rect fits at the tile's place). Fixes the cyan
+cinematic: the heat haze's scene copy at 1C05B000 went into the texture at 1C05A000, and the haze sampled the
+16_16 shadow map resolved to 1C05B000 earlier in the frame.
+
+diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
+index 08e61db..29e16cb 100644
+--- a/src/gfx/vk/renderer.cpp
++++ b/src/gfx/vk/renderer.cpp
+@@ -1249,7 +1249,8 @@ Renderer::Image* Renderer::ResolveTexture(uint32_t address, uint32_t format, uin
+ }
+ 
+ uint32_t Renderer::TiledResolveBase(uint32_t address, uint32_t format, uint32_t width, uint32_t height,
+-                                    VkOffset2D& offset, uint32_t* base_width, uint32_t* base_height) {
++                                    VkOffset2D& offset, uint32_t* base_width, uint32_t* base_height, uint32_t copy_x1,
++                                    uint32_t copy_y1) {
+   offset = {0, 0};
+   if (base_width) *base_width = width;
+   if (base_height) *base_height = height;
+@@ -1272,6 +1273,13 @@ uint32_t Renderer::TiledResolveBase(uint32_t address, uint32_t format, uint32_t
+     if (delta % tile_bytes || delta / tile_bytes >= tiles_x * key_tiles_y) continue;
+     const uint32_t tile = delta / tile_bytes;
+     if (key_height != height && (tile % tiles_x || tile / tiles_x + tiles_y > key_tiles_y)) continue;
++    // Eat Lead (0127): a whole-frame copy to an address one 4 KB tile past another frame-sized texture's (the heat
++    // haze's scene copy at 1C05B000, next to the one at 1C05A000) is its own texture, not a tile of that one: moved
++    // to the tile's place it would not fit. Taking it as a tile wrote the scene into the other texture and left the
++    // haze sampling whatever was resolved to its address before (a 16_16 shadow map: the cyan cinematic).
++    if (copy_x1 && ((tile % tiles_x) * 32 + copy_x1 > key_width || (tile / tiles_x) * 32 + copy_y1 > key_height)) {
++      continue;
++    }
+     offset = {int32_t(Host((tile % tiles_x) * 32)), int32_t(Host((tile / tiles_x) * 32))};
+     best = base;
+     if (base_width) *base_width = key_width;
+@@ -1406,7 +1414,8 @@ void Renderer::Resolve(const rg::RegisterFile& regs) {
+     uint32_t base_width, base_height;
+     const uint32_t base_address =
+         TiledResolveBase(dest_address, uint32_t(xe::TextureFormat::k_8_8_8_8), dest_pitch.copy_dest_pitch,
+-                         dest_pitch.copy_dest_height, tile_offset, &base_width, &base_height);
++                         dest_pitch.copy_dest_height, tile_offset, &base_width, &base_height, uint32_t(guest_x1),
++                         uint32_t(guest_y1));
+     Image* raw = ResolveTexture(base_address, uint32_t(xe::TextureFormat::k_8_8_8_8), base_width, base_height);
+     Image* value = ResolveTexture(base_address, uint32_t(float_depth ? xe::TextureFormat::k_24_8_FLOAT
+                                                                      : xe::TextureFormat::k_24_8),
+@@ -1445,7 +1454,8 @@ void Renderer::Resolve(const rg::RegisterFile& regs) {
+     uint32_t base_width, base_height;
+     const uint32_t base_address =
+         TiledResolveBase(dest_address, format | (is_signed ? 0x200 : 0), dest_pitch.copy_dest_pitch,
+-                         dest_pitch.copy_dest_height, tile_offset, &base_width, &base_height);
++                         dest_pitch.copy_dest_height, tile_offset, &base_width, &base_height, uint32_t(guest_x1),
++                         uint32_t(guest_y1));
+     Image* dest = ResolveTexture(base_address, format, base_width, base_height, false, is_signed);
+     int32_t w, h, dw, dh;
+     if (dest && clamp_rect(*source, w, h) && clamp_rect(*dest, dw, dh)) {
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+index c8fc796..212a4da 100644
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -581,8 +581,11 @@ class Renderer : public Pm4Sink {
+   // resolve texture made earlier with the same format and size, returns that texture's base address and sets
+   // `offset` to the tile's texel position; otherwise returns `address` and leaves `offset` at 0, 0.
+   // qos: base_width/base_height get the enclosing texture's size (a shadow-map tile resolved into a taller atlas).
++  // Eat Lead (0127): copy_x1/copy_y1 (guest texels, 0: unknown) are where the copied rect ends; a tile is only taken
++  // when the rect, moved to the tile's position, still fits inside the enclosing texture.
+   uint32_t TiledResolveBase(uint32_t address, uint32_t format, uint32_t width, uint32_t height, VkOffset2D& offset,
+-                            uint32_t* base_width = nullptr, uint32_t* base_height = nullptr);
++                            uint32_t* base_width = nullptr, uint32_t* base_height = nullptr, uint32_t copy_x1 = 0,
++                            uint32_t copy_y1 = 0);
+   // Hybrid spike (hybrid_fill.cpp): draws the queued stand-in scene into `target`; false if there was none to draw.
+   bool DrawSceneFill(Image& target);
+   void DestroySceneFill();

@@ -1,0 +1,117 @@
+eatlead: keep a resolve destination under a CPU write while its guest bytes are unchanged
+
+The native renderer keeps resolves on the GPU and doesn't write them back to guest memory. A CPU write anywhere in
+the pages the SDK invalidates (whole watched pages, widened up to 256 KB) dropped a resolve destination near it, and
+its next fetch read guest memory, which never held the resolved texels. Eat Lead (after a checkpoint, a cinematic
+cut) builds its 256x1 colour-grading lookup that way: the grade then read leftovers (other textures' blocks, text)
+and the picture came out cyan; Xenia Canary, which writes resolves back, shows it right.
+
+Now each resolve records an XXH3 of the guest bytes under its tiled footprint (32x32-texel tiles, 4 bytes a texel;
+destinations up to 256 KB). When an invalidation overlaps it and those bytes are unchanged, the game didn't write
+there: the destination is kept and its pages watched again (as KeepUnchangedTexture does). Larger destinations and
+changed bytes are dropped as before. Logs the first 24 decisions ("resolve destination ... under a CPU write: kept /
+dropped"). BOTS_GFX_KEEP_UNCHANGED_RESOLVES=0: the old behaviour.
+
+diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
+index 08e61db..137d301 100644
+--- a/src/gfx/vk/renderer.cpp
++++ b/src/gfx/vk/renderer.cpp
+@@ -17,6 +17,7 @@
+ #include <rex/graphics/registers.h>
+ #include <rex/graphics/xenos.h>
+ #include <rex/logging.h>
++#include <xxhash.h>  // eatlead (0123): resolve destinations kept while their guest bytes are unchanged
+ #include <rex/graphics/pipeline/texture/info.h>  // tbc: FormatInfo (TiledResolveBase)
+ 
+ namespace bots::gfx::vk {
+@@ -604,12 +605,37 @@ void Renderer::ProcessInvalidations() {
+     }
+   }
+   // A resolve destination the CPU wrote over is no longer what a fetch of that address reads.
++  // eatlead (0123): the invalidated ranges are whole watched pages, widened by the SDK (up to 256 KB), so a CPU write
++  // next to a small destination (Eat Lead's 256x1 colour-grading lookup) dropped it, and its fetches then read guest
++  // memory, which never held the resolved texels: a cinematic's grade read leftovers (cyan picture). A small
++  // destination whose guest bytes are unchanged since its resolve is kept, and its pages watched again.
++  static const bool keep_unchanged = [] {
++    const char* v = std::getenv("BOTS_GFX_KEEP_UNCHANGED_RESOLVES");
++    return !(v && *v == '0');
++  }();
+   for (auto* map : {&texture_at_, &depth_texture_at_}) {
+     for (auto it = map->begin(); it != map->end();) {
+       const auto& image = *it->second;
+       // Close enough: pages, not texels. Guest texels: the host image is render-scaled.
+       const uint64_t bytes = uint64_t(double(image.width) * image.height * 4 / (double(scale_) * scale_));
+       if (overlaps_any(it->first, uint32_t(std::min<uint64_t>(it->first + bytes, UINT32_MAX)))) {
++        const auto guest = resolve_guest_.find(it->first);
++        const bool unchanged = keep_unchanged && guest != resolve_guest_.end() && guest->second.bytes &&
++                               guest->second.hash && ResolveGuestHash(it->first, guest->second.bytes) == guest->second.hash;
++        if (resolve_drop_logs_ < 24) {
++          ++resolve_drop_logs_;
++          REXLOG_INFO("gfx native: resolve destination {:08X} ({}x{} host) under a CPU write: {}", it->first,
++                      image.width, image.height,
++                      unchanged ? "its guest bytes are unchanged, kept"
++                                : guest == resolve_guest_.end() || !guest->second.bytes ? "dropped (not tracked: large)"
++                                                                                      : "dropped (guest bytes changed)");
++        }
++        if (unchanged) {
++          if (tracker_) tracker_->Request(it->first, guest->second.bytes);  // watch its pages again
++          ++it;
++          continue;
++        }
++        if (guest != resolve_guest_.end()) resolve_guest_.erase(guest);
+         it = map->erase(it);
+         BumpTextureMemo();
+       } else {
+@@ -1245,9 +1271,30 @@ Renderer::Image* Renderer::ResolveTexture(uint32_t address, uint32_t format, uin
+     texture_at_[address] = slot.get();
+     depth_texture_at_.erase(address);
+   }
++  // eatlead (0123): the guest bytes under the destination's tiled footprint (32x32-texel tiles, 4 bytes a texel at
++  // most) as they are now, for ProcessInvalidations; small destinations only.
++  {
++    constexpr uint32_t kResolveKeepMaxBytes = 256 * 1024;
++    const uint32_t footprint = ((width + 31) & ~31u) * ((height + 31) & ~31u) * 4;
++    ResolveGuest& guest = resolve_guest_[address];
++    if (footprint && footprint <= kResolveKeepMaxBytes) {
++      guest.bytes = footprint;
++      guest.hash = ResolveGuestHash(address, footprint);
++    } else {
++      guest = {};
++    }
++  }
+   return slot.get();
+ }
+ 
++uint64_t Renderer::ResolveGuestHash(uint32_t address, uint32_t bytes) const {
++  if (!bytes || address >= 0x20000000u || 0x20000000u - address < bytes) return 0;
++  const uint8_t* data = memory_(address);
++  if (!data) return 0;
++  const uint64_t hash = XXH3_64bits(data, bytes);
++  return hash ? hash : 1;
++}
++
+ uint32_t Renderer::TiledResolveBase(uint32_t address, uint32_t format, uint32_t width, uint32_t height,
+                                     VkOffset2D& offset, uint32_t* base_width, uint32_t* base_height) {
+   offset = {0, 0};
+diff --git a/src/gfx/vk/renderer.h b/src/gfx/vk/renderer.h
+index dff58f2..b27aed7 100644
+--- a/src/gfx/vk/renderer.h
++++ b/src/gfx/vk/renderer.h
+@@ -751,6 +751,17 @@ class Renderer : public Pm4Sink {
+   std::unordered_map<uint32_t, Image*> texture_at_;  // guest address -> latest resolve destination there
+   // Depth resolves also keep the depth value, for 24_8 fetches (the 8888 destination holds the raw bits).
+   std::unordered_map<uint32_t, Image*> depth_texture_at_;
++  // eatlead (0123): what guest memory held over each resolve destination's tiled footprint when it was resolved (the
++  // native renderer doesn't write resolves back to guest memory). A CPU write invalidating pages near a destination
++  // drops it only if those bytes changed; otherwise the game never touched it and on the 360 the resolved texels would
++  // still be there. Small destinations only (kResolveKeepMaxBytes). BOTS_GFX_KEEP_UNCHANGED_RESOLVES=0: the old way.
++  struct ResolveGuest {
++    uint32_t bytes = 0;
++    uint64_t hash = 0;
++  };
++  std::unordered_map<uint32_t, ResolveGuest> resolve_guest_;
++  uint32_t resolve_drop_logs_ = 0;
++  uint64_t ResolveGuestHash(uint32_t address, uint32_t bytes) const;
+   // Resolve destinations are pitch wide; a fetch of a narrower (or shorter) texture samples a copy of its corner.
+   std::map<std::tuple<const Image*, uint32_t, uint32_t>, std::unique_ptr<Image>> crops_;
+   uint32_t last_resolve_address_ = 0;

@@ -106,6 +106,12 @@ add_library(rexgpu-native SHARED
 set_source_files_properties(${G}/flags.cpp ${G}/util/draw.cpp
     PROPERTIES COMPILE_OPTIONS "-include;${K}/src/gfx/sdk_cvars.h")
 
+# Native patch 0090 (frame capture, BOTS_GFX_CAPTURE) adds this file; only when it's there, so the plugin still builds
+# with that patch left out (bisecting).
+if(EXISTS "${K}/src/gfx/frame_capture.cpp")
+    target_sources(rexgpu-native PRIVATE ${K}/src/gfx/frame_capture.cpp)
+endif()
+
 set_target_properties(rexgpu-native PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON

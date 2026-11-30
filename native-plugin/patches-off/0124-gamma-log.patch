@@ -1,0 +1,72 @@
+Diagnostic for the Eat Lead cyan cinematic: log the gamma ramp state (DC_LUT_RW_MODE, DC_LUTA_CONTROL, swap
+texture format, table and PWL samples) at each swap where it changes, and BOTS_GFX_NO_GAMMA=1 to present through an
+identity ramp.
+
+diff --git a/src/gfx/native.cpp b/src/gfx/native.cpp
+index 680d7a0..4ae4676 100644
+--- a/src/gfx/native.cpp
++++ b/src/gfx/native.cpp
+@@ -30,6 +30,7 @@
+ #include <SDL3/SDL_messagebox.h>
+ #include <SDL3/SDL_misc.h>
+ 
++#include <fmt/format.h>
+ #include <rex/cvar.h>
+ #include <rex/filesystem.h>
+ #include <rex/graphics/command_processor.h>
+@@ -128,6 +129,37 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+     StopHostReports();
+   }
+ 
++  // The gamma ramp state at each swap where it changed (first 64 changes): DC_LUT_RW_MODE, DC_LUTA_CONTROL, the swap
++  // texture's format (the SDK presenters use the PWL ramp for 2_10_10_10 and the 256-entry table otherwise), and
++  // samples of both ramps. Diagnostic for the cyan cinematic.
++  void LogGammaState(const uint32_t* table) {
++    static int logged = 0;
++    if (logged >= 64) return;
++    const auto* pwl = reinterpret_cast<const uint32_t*>(gamma_ramp_pwl_rgb());
++    const uint32_t mode = register_file_->values[rg::XE_GPU_REG_DC_LUT_RW_MODE];
++    const uint32_t control = register_file_->values[rg::XE_GPU_REG_DC_LUTA_CONTROL];
++    const uint32_t format = uint32_t(register_file_->GetTextureFetch(0).format);
++    uint64_t h = 1469598103934665603ull;
++    auto mix = [&](uint32_t v) { h = (h ^ v) * 1099511628211ull; };
++    for (int i = 0; i < 256; ++i) mix(table[i]);
++    for (int i = 0; i < 128 * 3; ++i) mix(pwl[i]);
++    mix(mode), mix(control), mix(format);
++    if (h == last_gamma_hash_) return;
++    last_gamma_hash_ = h;
++    ++logged;
++    auto rgb = [&](int i) {
++      const uint32_t e = table[i];
++      return fmt::format("{}:{:03X}/{:03X}/{:03X}", i, (e >> 20) & 0x3FF, (e >> 10) & 0x3FF, e & 0x3FF);
++    };
++    auto pw = [&](int i) {
++      return fmt::format("{}:{:08X}/{:08X}/{:08X}", i, pwl[i * 3], pwl[i * 3 + 1], pwl[i * 3 + 2]);
++    };
++    REXLOG_INFO("gamma: frame {} rw_mode {:X} luta_control {:X} swap format {} | table {} {} {} {} {} | pwl {} {} {} {}",
++                frames_, mode, control, format, rgb(0), rgb(64), rgb(128), rgb(192), rgb(255), pw(0), pw(32), pw(64),
++                pw(127));
++  }
++  uint64_t last_gamma_hash_ = 0;
++
+   void IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbuffer_width, uint32_t frontbuffer_height) override {
+     if (!renderer_) return;
+     CpTimer swap_timer(cp_profile_, cp_.swap_ns);
+@@ -170,6 +202,17 @@ class NativeCommandProcessor final : public rg::CommandProcessor {
+       uint32_t aspect_h = std::max(1u, uint32_t(video_mode.display_height));
+       if (uint64_t(width) * aspect_h > uint64_t(aspect_w) * height) aspect_w = width, aspect_h = height;
+       const auto* ramp = reinterpret_cast<const uint32_t*>(gamma_ramp_256_entry_table());
++      // BOTS_GFX_NO_GAMMA=1 (diagnostic): present through an identity ramp instead of the guest's 256-entry table.
++      static const bool no_gamma = std::getenv("BOTS_GFX_NO_GAMMA") != nullptr;
++      static uint32_t identity_ramp[256];
++      if (no_gamma) {
++        for (uint32_t i = 0; i < 256; ++i) {
++          const uint32_t v = (i << 2) | (i >> 6);
++          identity_ramp[i] = (v << 20) | (v << 10) | v;
++        }
++        ramp = identity_ramp;
++      }
++      LogGammaState(ramp);
+       if (capture_) capture_->OnPresent(frontbuffer_ptr & 0x1FFFFFFF, out_width, out_height, ramp);
+       presenter->RefreshGuestOutput(
+           out_width, out_height, aspect_w, aspect_h,

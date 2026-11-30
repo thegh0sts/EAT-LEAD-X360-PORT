@@ -1,0 +1,78 @@
+eatlead (diagnostic): log skipped and memory-writing draws; per-draw pixel constants in traces
+
+- The first 16 draws skipped for their EDRAM mode (mode, surface pitch, vertex shader address), and the first 32 draws
+  whose vertex or pixel shader writes memory (memexport), which this renderer doesn't do, with each export stream's
+  base address. (30 Nov: none in Eat Lead's cyan-cinematic run.)
+- BOTS_TRACE_PS_CONSTS=1: pixel constants c0-c3 of every traced draw (blend weights that change per frame).
+Applies after 007's 0118 (trace extras, BOTS_TRACE_PROBE).
+
+diff --git a/src/gfx/vk/draw.cpp b/src/gfx/vk/draw.cpp
+index 4ba74ec..92fbd3a 100644
+--- a/src/gfx/vk/draw.cpp
++++ b/src/gfx/vk/draw.cpp
+@@ -803,6 +803,13 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+   const auto mode = regs.Get<reg::RB_MODECONTROL>().edram_mode;
+   const auto surface_info = regs.Get<reg::RB_SURFACE_INFO>();
+   if ((mode != xe::EdramMode::kColorDepth && mode != xe::EdramMode::kDepthOnly) || !surface_info.surface_pitch) {
++    // eatlead (0123, diagnostic): which draws this leaves out (first 16).
++    static int mode_logged = 0;
++    if (mode_logged < 16) {
++      ++mode_logged;
++      REXLOG_INFO("gfx native: draw {} skipped: edram mode {} surface pitch {} (vs {:08X} {} dwords)", stats_.draws + 1,
++                  uint32_t(mode), uint32_t(surface_info.surface_pitch), vs.address, vs.dwords);
++    }
+     ++stats_.skipped_draws;
+     return;
+   }
+@@ -833,10 +840,28 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+     vs_memo_serial_ = vs.serial, vs_memo_ = vshader;
+   }
+   const bool polygonal = du::IsPrimitivePolygonal(regs);
++  // eatlead (0123, diagnostic): draws whose shaders write memory (memexport), which this renderer doesn't do: the
++  // first 32, with each export stream's constant (xe_gpu_memexport_stream_t: base address in dword 0, bits 0-29, x4).
++  auto log_memexport = [&](const char* stage, ShaderCache::Shader* shader, uint32_t const_base, const char* what) {
++    static int logged = 0;
++    if (!shader || !shader->memexport_eM_written() || logged >= 32) return;
++    ++logged;
++    std::string streams;
++    for (uint32_t c : shader->memexport_stream_constants()) {
++      const uint32_t* v = &regs.values[const_base + 4 * (c & 0xFF)];
++      streams += fmt::format(" c{}=[{:08X} {:08X} {:08X} {:08X}] base {:08X}", c, v[0], v[1], v[2], v[3],
++                             (v[0] & 0x3FFFFFFFu) << 2);
++    }
++    REXLOG_INFO("gfx native: memexport draw {} ({}): {} {:016X} eM {:X}, prim {} count {}{}", stats_.draws + 1, what,
++                stage, shader->ucode_data_hash(), uint32_t(shader->memexport_eM_written()),
++                uint32_t(draw.initiator.prim_type), uint32_t(draw.initiator.num_indices), streams);
++  };
+   if (!du::IsRasterizationPotentiallyDone(regs, polygonal)) {
++    log_memexport("vs", vshader, rg::XE_GPU_REG_SHADER_CONSTANT_000_X, "skipped: no rasterization");
+     ++stats_.skipped_draws;  // memexport-only draws: not used by this game so far
+     return;
+   }
++  log_memexport("vs", vshader, rg::XE_GPU_REG_SHADER_CONSTANT_000_X, "drawn, export ignored");
+   ShaderCache::Shader* pshader = nullptr;
+   if (mode == xe::EdramMode::kColorDepth && ps.dwords && ucode(ps)) {
+     if (ps.serial && ps.serial == ps_memo_serial_) {
+@@ -845,6 +870,7 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+       pshader = shaders_->Get(xe::ShaderType::kPixel, ucode(ps), ps.dwords);
+       ps_memo_serial_ = ps.serial, ps_memo_ = pshader;
+     }
++    log_memexport("ps", pshader, rg::XE_GPU_REG_SHADER_CONSTANT_256_X, "drawn, export ignored");
+     if (!du::IsPixelShaderNeededWithRasterization(*pshader, regs)) pshader = nullptr;
+   }
+   // BOTS_SKIP_DRAWS=<a>-<b> leaves draws a..b out (bisecting rendering bugs).
+@@ -2350,6 +2376,14 @@ void Renderer::IssueDraw(const rg::RegisterFile& regs, const ShaderLoad& vs, con
+                  uint32_t(surface_info.surface_pitch), regs.values[rg::XE_GPU_REG_PA_SU_SC_MODE_CNTL],
+                  regs.values[rg::XE_GPU_REG_RB_STENCILREFMASK], (unsigned long long)vshader->ucode_data_hash(),
+                  (unsigned long long)(pshader ? pshader->ucode_data_hash() : 0));
++    // eatlead (0123, diagnostic): BOTS_TRACE_PS_CONSTS=1: pixel constants c0-c3 of every traced draw (constants that
++    // change from frame to frame, such as a blend weight, don't show in the once-per-shader dump below).
++    static const bool trace_ps_consts = std::getenv("BOTS_TRACE_PS_CONSTS") != nullptr;
++    if (trace_ps_consts && pshader) {
++      const float* c = reinterpret_cast<const float*>(&regs.values[rg::XE_GPU_REG_SHADER_CONSTANT_256_X]);
++      std::fprintf(stderr, "  c0-c3 = %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g\n", c[0], c[1], c[2], c[3],
++                   c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15]);
++    }
+     // qos (0097): in a trace-now window, each pixel shader once: its microcode and the non-zero pixel constants.
+     if (trace_frames_left_ > 0 && pshader && trace_dumped_.insert(pshader->ucode_data_hash()).second) {
+       std::fprintf(stderr, "--- pixel shader %016llX (first at draw %llu)\n%s", (unsigned long long)pshader->ucode_data_hash(),
