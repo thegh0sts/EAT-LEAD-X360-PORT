@@ -33,6 +33,12 @@ else()
     add_executable(eatlead ${EATLEAD_SOURCES})
 endif()
 
+# The FidelityFX DLL is optional with SDK patch 0018 (see below): then the SDK doesn't copy it beside eatlead.exe.
+file(STRINGS "${rexglue_DIR}/rexglue_helpers.cmake" EATLEAD_FFX_OPTIONAL REGEX "REXGLUE_COPY_FIDELITYFX")
+if(EATLEAD_FFX_OPTIONAL)
+    set(REXGLUE_COPY_FIDELITYFX OFF)
+endif()
+
 # No Xenos plugin: the game uses the native renderer only, and the SDK is built without it (tools\sdk-patches\0016).
 rexglue_setup_target(eatlead)
 target_compile_definitions(eatlead PRIVATE EATLEAD_VERSION="${EATLEAD_RELEASE}")
@@ -50,12 +56,26 @@ add_custom_command(TARGET eatlead POST_BUILD
         -P ${CMAKE_BINARY_DIR}/copy_if_exists.cmake
     VERBATIM)
 
-# AMD FidelityFX runtime (FSR / CAS output filters), when the SDK was built with it.
-file(GLOB EATLEAD_FFX_DLLS "${EATLEAD_SDK_BIN}/amd_fidelityfx_dx12*.dll")
-if(EATLEAD_FFX_DLLS)
+# AMD FidelityFX runtime DLL (amd_fidelityfx_dx12*.dll, 5 MB). With SDK patch 0018 the runtime delay-loads it and
+# only present_effect=fsr2/fsr3 (not offered by the launcher) would use it, falling back to fsr without it; fsr and
+# cas are the SDK's own shaders. So it's left out of the game folder, and copies left there by earlier builds are
+# removed, with the old Xenos plugin (found in the Bourne port). An older SDK imports it at start-up: then it's
+# still copied.
+if(EATLEAD_FFX_OPTIONAL)
     add_custom_command(TARGET eatlead POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EATLEAD_FFX_DLLS} $<TARGET_FILE_DIR:eatlead>
-        COMMENT "Copying FidelityFX runtime")
+        COMMAND ${CMAKE_COMMAND} -E rm -f
+            $<TARGET_FILE_DIR:eatlead>/amd_fidelityfx_dx12.dll
+            $<TARGET_FILE_DIR:eatlead>/amd_fidelityfx_dx12drel.dll
+            $<TARGET_FILE_DIR:eatlead>/rexgpu-xenos.dll
+            $<TARGET_FILE_DIR:eatlead>/rexgpu-xenosrd.dll
+        COMMENT "Removing unused DLLs from earlier builds")
+else()
+    file(GLOB EATLEAD_FFX_DLLS "${EATLEAD_SDK_BIN}/amd_fidelityfx_dx12*.dll")
+    if(EATLEAD_FFX_DLLS)
+        add_custom_command(TARGET eatlead POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${EATLEAD_FFX_DLLS} $<TARGET_FILE_DIR:eatlead>
+            COMMENT "Copying FidelityFX runtime")
+    endif()
 endif()
 
 # The native renderer's images, beside eatlead.exe (it looks in the working folder, which the launcher sets to the

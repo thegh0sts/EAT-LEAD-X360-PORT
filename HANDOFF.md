@@ -6,9 +6,28 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-11-30 23:00)
+## Resume here (updated 2026-12-01 18:45)
 
 - **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
+  **Pushed 30 Nov 23:10: `598755c` on main** (areas 1-2, Bourne 0.3.8 ports, 0127 cyan fix, 1080p back; diagnostics
+  in patches-off). Local main now tracks origin/main. **Next:** area 2 A/B (first level at 2x, Render threads 1 vs 3),
+  then area 3 (native 0102-0114 + 007's SDK 0029-0031 as Eat Lead SDK 0019 on). Before a release: test the redone desktop
+  shortcut fix (below).
+- **Bourne 0.3.9 / 007 0.2.6 fixes ported (1 Dec 18:45, user: "add the same SDK patches to Eat Lead"; written to the
+  PC, not built or committed):** SDK 0017-config-save-escape (the debug menu's Save to config wrote strings
+  unescaped: Windows paths such as log_file made eatlead.toml unparseable, so every setting in it was ignored; values
+  from the command line / environment are no longer saved), 0018-fidelityfx-delay-load (rexruntime delay-loads
+  amd_fidelityfx_dx12*.dll, only fsr2/fsr3 use it with a fallback to fsr; rexglue_setup_target copies it unless
+  REXGLUE_COPY_FIDELITYFX OFF), Skullburglar 0031 ("Too few processor cores" logged once) in PATCHES. OWN_PATCHES
+  own18, SDK bundle **el5**. CMakeLists sets REXGLUE_COPY_FIDELITYFX OFF when the SDK has it and removes the
+  FidelityFX and Xenos DLLs left beside eatlead.exe. Launcher: repair_toml_line (fixes eatlead.toml lines already
+  broken that way before each sync); **Audio tab** (after Graphics) with Game language (moved from Game files; the
+  Game subheading there went with it, and its trace_add for _game_language_changed moved from the Display page) and
+  Audio buffer Normal / Large / Largest (audio_maxqframes 8 / 16 / 32). Translations from Bourne. Checked in the cloud:
+  the SDK patches apply on v0.10.1 + Skullburglar's set (with 0031) + 0001-0016; the launcher compiles and the repair
+  round-trips a broken file. Test: build_native (full SDK rebuild), build, dumpbin /dependents rexruntimerd.dll
+  (amd_fidelityfx under "delay load"), no FidelityFX DLL beside eatlead.exe, the launcher's Audio tab, a debug-menu
+  save that survives a restart.
 - **Bringing over 007's renderer work, one area at a time (user, 29 Nov).** Eat Lead's native patches 0001-0015 and
   SDK patches 0001-0013 were byte-for-byte 007's (except 0013's hint size limit), so 007's later patches stack on top
   in 007's order. Areas: (1) 0016-0029 + SDK 0014: correctness and render scale (point lists, shaders copied at load,
@@ -20,7 +39,7 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   SMAA. Each needs build_native + a check in game (1x and 2x; the 4-target deferred scene in two tiles is what 007
   never had). **Numbering (30 Nov):** native patches keep 007's numbers (0090-0100, 0102-0121, 0122 stats interval), so
   Eat Lead's set is 007's set; SDK patches 0015/0016 are Eat Lead's own numbers for the Bourne ports below, so 007's
-  SDK 0029-0032 will get the next free numbers here (0017 on).
+  SDK 0029-0032 will get the next free numbers here (0019 on: 0017 / 0018 are the Bourne 0.3.9 fixes).
 - **Area 2 written (30 Nov 20:10, not built; on top of area 1 and the Bourne ports):** 007's native 0090-0100
   copied unchanged: 0090 frame capture (BOTS_GFX_CAPTURE; native-plugin/CMakeLists.txt now lists
   src/gfx/frame_capture.cpp), 0091 CP profile, 0092 draw memo (on; BOTS_GFX_DRAW_MEMO=0 off), 0093 recording
@@ -78,9 +97,10 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   shortcut_name() = "Eat Lead - The Return of Matt Hazard.lnk", on the desktop Windows really uses
   (SHGetFolderPath, desktop_dir(); OneDrive), the old leftover removed, icon falls back to the launcher exe, and the
   log says where it went. The launcher's crash report also uses desktop_dir(). Existing installs: Reinstall.
-  **Missing on the PC (checked 30 Nov):** eatlead_installer.py still writes `Desktop\{APP_NAME}.lnk` and has no
-  shortcut_name()/desktop_dir(), and nothing on GitHub has it either: the change was lost. Redo it from 007's
-  qos_installer.py (or Bourne's) before the next release.
+  **Redone 30 Nov 23:20 (written to the PC, not built or committed):** it had been lost (not on the PC or GitHub);
+  ported again from 007's qos_installer.py: eatlead_installer.py desktop_dir() / shortcut_name(), leftover removal,
+  icon fallback, log line; the launcher's crash report imports desktop_dir(). Test: build_installer, Reinstall, check
+  the desktop for "Eat Lead - The Return of Matt Hazard" (opens, has the icon) and that an old "Eat Lead" file is gone.
 - **Cyan cinematic after a checkpoint: FIXED (30 Nov 23:00, native 0127-tile-resolve-fit, user confirmed).**
   An in-engine cinematic after the checkpoint autosave turned cyan at a camera cut and couldn't really be played on
   (repeatable; v0.1.1 too; every renderer switch and the old 0001-0015 renderer the same; Xenia Canary fine).
@@ -98,11 +118,10 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   nothing). An earlier probe trace looked normal only because it was taken before the cut. **What found it:** a
   trace-now with BOTS_TRACE_PROBE while cyan (the pixel goes 0C0606 -> 00DDEE at the haze draw), then 0126's host
   image info / BOTS_TRACE_SNAP on that draw (t3 = 512x512 vkfmt 77 instead of 1280x720 RGBA8).
-  **Diagnostic patches still in native-plugin/patches:** 0123-memexport-log (memexport / mode-skip logs,
+  **Diagnostic patches, moved to native-plugin/patches-off by the user (30 Nov 23:03):** 0123-memexport-log (memexport / mode-skip logs,
   BOTS_TRACE_PS_CONSTS), 0124-gamma-log (gamma state log at changes, BOTS_GFX_NO_GAMMA), 0125-split-passes
   (self-sampling draw log, BOTS_GFX_SPLIT_PASSES), 0126-trace-snap (resolved texture host info in traces,
-  BOTS_TRACE_SNAP). Harmless when off, but 0124 and 0125 log a few lines per run: move them to
-  native-plugin\patches-off before a release unless still wanted. 0127 applies with or without them.
+  BOTS_TRACE_SNAP); move back into patches to use them again. 0127 applies with or without them.
 - **1080p render resolution back (30 Nov 23:06):** at BOTS_GFX_RENDER_SCALE=1.5 the main menu and the checkpoint
   cinematic look right with 0127 (user), so the 19 Nov 1.5x "cyan cutscene" was the same tile-resolve bug. Launcher
   render resolution is 720p / 1080p / 1440p / 2160p again (SCALES, default still 2x; saved choices unchanged).

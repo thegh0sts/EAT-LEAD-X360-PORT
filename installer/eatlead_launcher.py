@@ -26,8 +26,8 @@ from tkinter import filedialog, messagebox, ttk
 import launcher_text
 import xex_achievements
 from launcher_text import tr, tr_label
-from eatlead_installer import (ACCENT, APP_NAME, BG, DIM, FG, LAUNCHER_HOME, InstallView, install_info_path,
-                               make_root, start_game)
+from eatlead_installer import (ACCENT, APP_NAME, BG, DIM, FG, LAUNCHER_HOME, InstallView, desktop_dir,
+                               install_info_path, make_root, start_game)
 
 VERSION = "0.1.1"
 # The last launcher version that changed the game itself: installs built before it are asked to rebuild.
@@ -41,7 +41,7 @@ ACCENT_HOVER = "#d08a2e"
 ON_ACCENT = "white"
 FIELD_BG, FIELD_HOVER, BORDER = "#2a2d35", "#353a43", "#4a505a"
 
-TABS = ("Game files", "Display", "Graphics", "Controls", "Saves", "Achievements", "Credits")
+TABS = ("Game files", "Display", "Graphics", "Audio", "Controls", "Saves", "Achievements", "Credits")
 # The game's languages (Games\<lang> on the disc) -> XLanguage ids (--user_language).
 LANGUAGES = {"English": 1, "German": 3, "French": 4, "Spanish": 5, "Italian": 6}
 
@@ -68,6 +68,11 @@ PAD_PROMPTS = ["Auto", "PlayStation only", "Xbox only"]
 # (native patch 0093, BOTS_GFX_RECORD_THREAD), 3 = plus the texture worker (native patch 0099, BOTS_GFX_WORKER). Each
 # includes the ones before it. Auto (default) picks by the PC's logical processors: the game itself keeps several busy.
 RENDER_THREADS = ["Auto", "1 (original)", "2", "3"]
+# Audio buffer: how many of the game's audio frames (256 samples, 5.3 ms) the runtime queues ahead of the sound
+# device (audio_maxqframes, 4-64; the runtime's default 8). More rides out CPU hitches that otherwise run the queue
+# dry (crackling, gaps: "SDLCallback: no frames queued" in the log), at the cost of a little delay. (From Bourne.)
+AUDIO_BUFFER = ["Normal", "Large", "Largest"]
+AUDIO_FRAMES = {"Normal": 8, "Large": 16, "Largest": 32}
 
 
 def auto_render_threads():
@@ -88,6 +93,7 @@ DEFAULTS = {
     "aa": "FXAA",
     "texture_filtering": "Anisotropic 16x",
     "render_threads": "Auto",
+    "audio_buffer": "Normal",
     "brightness": 100,
     "fps": "60",
     "fps_counter": "Off",
@@ -162,7 +168,7 @@ def load_settings():
     for key, values in (("resolution", RESOLUTIONS), ("render_scale", SCALES), ("aa", AA),
                         ("texture_filtering", TEXTURE_FILTERING), ("fps", FPS), ("fps_counter", FPS_COUNTER),
                         ("pad_prompts", PAD_PROMPTS), ("language", list(LANGUAGES)),
-                        ("render_threads", RENDER_THREADS)):
+                        ("render_threads", RENDER_THREADS), ("audio_buffer", AUDIO_BUFFER)):
         if s.get(key) not in values:
             s[key] = DEFAULTS[key]
     for key, lo, hi in (("brightness", 50, 200), ("deadzone", 0, 40), ("vibration_strength", 0, 100)):
@@ -335,7 +341,7 @@ def save_crash_report(info) -> Path:
     if crash:
         stem = crash[0].stem  # crash-<pid>: the newest crash's .txt and .dmp
         files += [p for p in crash if p.stem == stem]
-    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    desktop = desktop_dir()
     if not desktop.is_dir():
         desktop = Path.home()
     out = desktop / f"EatLead-report-{time.strftime('%Y%m%d-%H%M%S')}.zip"
@@ -391,6 +397,7 @@ def game_cvars(s, screen=None) -> dict:
     c["achievement_popups"] = not s.get("hide_achievements")
     c["brightness"] = int(s.get("brightness", 100)) / 100  # the native renderer's last pass
     c["user_language"] = LANGUAGES.get(s.get("language"), 1)
+    c["audio_maxqframes"] = AUDIO_FRAMES.get(s.get("audio_buffer"), 8)
     # Controls: an extra dead zone on both sticks (the SDK's, as a fraction; 0 leaves the game's own), the
     # rumble strength (src/vibration.cpp; at 0 the runtime's own switch too), the button prompts
     # (src/pad_prompts.cpp) and B on the main menu (src/menu_quit.cpp, always on).
@@ -444,6 +451,27 @@ def _toml_value(text: str):
         return None
 
 
+# A TOML basic string's escapes, matched in order: group 1 is a backslash starting none of them (\T in D:\The_...).
+_TOML_ESCAPE = re.compile(r'\\(?:[btnfr"\\]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})|(\\)')
+
+
+def repair_toml_line(line: str):
+    """A `name = "..."` line with invalid escapes, rewritten with the string escaped, or None if the line is fine.
+    The game's debug menu saved Windows paths unescaped (log_file = "D:\\Games\\...", SDK patch 0017 fixes that), so
+    the whole eatlead.toml failed to parse and the game ignored every setting in it (found in the Bourne port: its
+    GitHub issue 24)."""
+    line_match = _TOML_LINE.match(line)
+    if not line_match or line.lstrip().startswith("#"):
+        return None
+    text = line_match.group(2)
+    if len(text) < 2 or not text.startswith('"') or text.startswith('"""'):
+        return None
+    end = text.rfind('"')
+    if end <= 0 or not any(m.group(1) for m in _TOML_ESCAPE.finditer(text[1:end])):
+        return None
+    return f"{line_match.group(1)} = {toml_literal(text[1:end])}" + (" " + text[end + 1:].strip() if text[end + 1:].strip() else "")
+
+
 def sync_game_toml(path: Path, wanted: dict, state: dict):
     """Put the launcher's settings into eatlead.toml, the runtime's settings file next to eatlead.exe, which it
     reads at start. The most recent change wins:
@@ -462,6 +490,10 @@ def sync_game_toml(path: Path, wanted: dict, state: dict):
     except FileNotFoundError:
         lines = []
     table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+    for i in range(len(lines)):  # tables too: one bad line anywhere fails the whole file
+        fixed = repair_toml_line(lines[i])
+        if fixed is not None:
+            lines[i] = fixed
     found = {}
     for i in range(table):
         m = _TOML_LINE.match(lines[i])
@@ -867,9 +899,6 @@ class SettingsView(tk.Frame):
         self._toggle(box, 4, "detailed_logs", "Detailed logs")
         note(box, 5, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
                      "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
-        self._subheading(box, 6, "Game")
-        self._choice(box, 7, "language", "Game language", list(LANGUAGES))
-        note(box, 8, "The game's voices, subtitles and text. The achievement names follow it too.")
 
         box = self._page("Display")
         self._toggle(box, 0, "fullscreen", "Fullscreen")
@@ -883,7 +912,6 @@ class SettingsView(tk.Frame):
         note(box, 7, "60 uses the game's own 60 FPS mode, so it runs at normal speed.")
         self._choice(box, 8, "fps_counter", "FPS counter", FPS_COUNTER)
         self._toggle(box, 9, "hide_achievements", "Achievement pop-ups", invert=True)
-        self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
 
         box = self._page("Graphics")
         self._slider(box, 0, "brightness", "Brightness (%)", 50, 200, 5)
@@ -894,6 +922,16 @@ class SettingsView(tk.Frame):
         note(box, 5, tr("2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on "
                         "a third thread, for fewer hitches when areas load. Auto picks {n} on this PC. Go back to 1 "
                         "if the picture flickers or objects go missing.", n=auto_render_threads()))
+
+        box = self._page("Audio")
+        self._choice(box, 0, "language", "Game language", list(LANGUAGES))
+        note(box, 1, "The game's voices, subtitles and text. The achievement names follow it too.")
+        # The achievements' names follow the game's language: rebuilt when it changes. With the launcher's
+        # language "Same as game", the whole launcher follows it too.
+        self.vars["language"].trace_add("write", lambda *_: self._game_language_changed())
+        self._choice(box, 2, "audio_buffer", "Audio buffer", AUDIO_BUFFER)
+        note(box, 3, "Raise if the sound crackles or cuts out: the game gets more time to prepare its sound. Each "
+                     "step adds a little delay (Normal about 40 ms, Large 85 ms, Largest 170 ms).")
 
         box = self._page("Controls")
         self._choice(box, 0, "pad_prompts", "Button prompts", PAD_PROMPTS)

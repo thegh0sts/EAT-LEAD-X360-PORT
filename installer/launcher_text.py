@@ -12,7 +12,7 @@ import re
 
 LANGUAGE_CODES = ("en", "de", "fr", "es", "it")
 NATIVE_NAMES = {"en": "English", "de": "Deutsch", "fr": "Français", "es": "Español", "it": "Italiano"}
-# The game's language setting (the launcher's Game files tab) -> a launcher language.
+# The game's language setting (the launcher's Audio tab) -> a launcher language.
 GAME_LANGUAGE_CODE = {"English": "en", "German": "de", "French": "fr", "Spanish": "es", "Italian": "it"}
 _COLUMN = {"de": 0, "fr": 1, "es": 2, "it": 3}
 _language = "en"
@@ -1722,6 +1722,36 @@ TEXT = {
         'Esta carpeta no tiene default.xex. Elige la carpeta en la que extrajiste el disco del juego (contiene default.xex y Games) o tu archivo .iso.',
         'Questa cartella non contiene default.xex. Scegli la cartella in cui hai estratto il disco del gioco (contiene default.xex e Games) o il tuo file .iso.'),
     # Render threads (from the 007 port, 30 Nov).
+    'Audio': (
+        'Audio',
+        'Audio',
+        'Audio',
+        'Audio'),
+    'Audio buffer': (
+        'Audiopuffer',
+        'Tampon audio',
+        'Búfer de audio',
+        'Buffer audio'),
+    'Normal': (
+        'Normal',
+        'Normal',
+        'Normal',
+        'Normale'),
+    'Large': (
+        'Groß',
+        'Grand',
+        'Grande',
+        'Grande'),
+    'Largest': (
+        'Sehr groß',
+        'Très grand',
+        'Muy grande',
+        'Molto grande'),
+    'Raise if the sound crackles or cuts out: the game gets more time to prepare its sound. Each step adds a little delay (Normal about 40 ms, Large 85 ms, Largest 170 ms).': (
+        'Erhöhen, wenn der Ton knackt oder aussetzt: Das Spiel hat dann mehr Zeit, seinen Ton vorzubereiten. Jede Stufe verzögert den Ton etwas (Normal etwa 40 ms, Groß 85 ms, Sehr groß 170 ms).',
+        "À augmenter si le son grésille ou se coupe : le jeu a plus de temps pour préparer son son. Chaque cran ajoute un léger retard (Normal environ 40 ms, Grand 85 ms, Très grand 170 ms).",
+        'Súbelo si el sonido chisporrotea o se corta: el juego tiene más tiempo para preparar su sonido. Cada paso añade un pequeño retraso (Normal unos 40 ms, Grande 85 ms, Muy grande 170 ms).',
+        "Aumentalo se l'audio gracchia o si interrompe: il gioco ha più tempo per preparare l'audio. Ogni livello aggiunge un leggero ritardo (Normale circa 40 ms, Grande 85 ms, Molto grande 170 ms)."),
     'Render threads': (
         'Render-Threads',
         'Threads de rendu',
