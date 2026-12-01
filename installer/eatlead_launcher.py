@@ -26,12 +26,12 @@ from tkinter import filedialog, messagebox, ttk
 import launcher_text
 import xex_achievements
 from launcher_text import tr, tr_label
-from eatlead_installer import (ACCENT, APP_NAME, BG, DIM, FG, LAUNCHER_HOME, InstallView, desktop_dir,
-                               install_info_path, make_root, start_game)
+from eatlead_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, LAUNCHER_HOME, InstallView,
+                               data_home, desktop_dir, install_info_path, make_root, open_path, start_game)
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 # The last launcher version that changed the game itself: installs built before it are asked to rebuild.
-GAME_VERSION = "0.1.1"
+GAME_VERSION = "0.2.0"
 RELEASES_API = "https://api.github.com/repos/thegh0sts/EAT-LEAD-X360-PORT/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/EAT-LEAD-X360-PORT/releases/latest"
 SETTINGS_PATH = LAUNCHER_HOME / "settings.json"
@@ -128,15 +128,19 @@ def version_key(tag):
     return tuple(nums[:3]) + (int(digits) if digits else 0,)
 
 
+# The launcher in a GitHub release: the Windows exe, or the Linux build (installer/build_installer.sh).
+LAUNCHER_ASSET = "EatLead.exe" if IS_WINDOWS else "EatLead-linux-x86_64"
+
+
 def latest_release(timeout=5):
-    """(tag, page URL, EatLead.exe download URL or None) of the newest GitHub release, or None."""
+    """(tag, page URL, the launcher's download URL for this system or None) of the newest GitHub release, or None."""
     req = urllib.request.Request(RELEASES_API, headers={"Accept": "application/vnd.github+json",
                                                         "User-Agent": f"EatLeadPC-launcher/{VERSION}"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
         exe = next((a.get("browser_download_url") for a in data.get("assets", [])
-                    if a.get("name", "").lower() == "eatlead.exe"), None)
+                    if a.get("name", "").lower() == LAUNCHER_ASSET.lower()), None)
         return data["tag_name"], data.get("html_url") or RELEASES_URL, exe
     except Exception:  # offline, rate-limited, no release yet: no update notice, nothing else
         return None
@@ -240,7 +244,7 @@ def logs_dir(info) -> Path:
 
 def user_data_dir(info) -> Path:
     """Where the game keeps its saves and achievements: a user_data_root set in eatlead.toml, else the
-    runtime's default, Documents\\eatlead."""
+    runtime's default, Documents\\eatlead (Linux: $XDG_DATA_HOME/eatlead, as in the Bourne port)."""
     exe = Path(info["exe"])
     try:
         m = re.search(r'^\s*user_data_root\s*=\s*["\']([^"\']+)["\']', (exe.parent / "eatlead.toml").read_text(
@@ -249,6 +253,8 @@ def user_data_dir(info) -> Path:
             return Path(m.group(1))
     except OSError:
         pass
+    if not IS_WINDOWS:
+        return data_home() / "eatlead"  # the runtime's default on Linux
     docs = documents_dir() or Path.home() / "Documents"
     return docs / "eatlead"
 
@@ -1263,7 +1269,7 @@ class SettingsView(tk.Frame):
         self._link(self.update_line, tr("What's new"), lambda: webbrowser.open(url)).pack(side="left")
 
     def download_update(self, version, exe_url):
-        dest = LAUNCHER_HOME / "updates" / f"EatLead-{version}.exe"
+        dest = LAUNCHER_HOME / "updates" / (f"EatLead-{version}.exe" if IS_WINDOWS else f"EatLead-{version}")
         state = {"frac": None, "done": False, "error": None}
 
         def work():
@@ -1295,7 +1301,9 @@ class SettingsView(tk.Frame):
                                                     "image) so the game is rebuilt with the update.",
                                                     version=version)):
                 try:
-                    subprocess.Popen([str(dest)], cwd=str(dest.parent))
+                    if not IS_WINDOWS:
+                        dest.chmod(0o755)
+                    start_game([str(dest)], dest.parent)
                 except OSError as e:
                     messagebox.showerror(tr("Update"), tr("Couldn't start {file}: {error}", file=dest, error=e))
                     return
@@ -1308,7 +1316,7 @@ class SettingsView(tk.Frame):
     def open_logs(self):
         folder = logs_dir(self.info)
         try:
-            os.startfile(str(folder))
+            open_path(str(folder))
         except OSError as e:
             messagebox.showerror(tr("Open logs"), tr("Couldn't open {folder}: {error}", folder=folder, error=e))
 
@@ -1316,7 +1324,7 @@ class SettingsView(tk.Frame):
         folder = user_data_dir(self.info)
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            os.startfile(str(folder))
+            open_path(str(folder))
         except OSError as e:
             messagebox.showerror(tr("Saves"), tr("Couldn't open {folder}: {error}", folder=folder, error=e))
 
@@ -1331,7 +1339,7 @@ class SettingsView(tk.Frame):
                             .replace("{file}", out.name).replace("{folder}", str(out.parent))
                             .replace("{saves folder}", str(out.parent.parent)))
         try:
-            os.startfile(str(out.parent))
+            open_path(str(out.parent))
         except OSError:
             pass
 
@@ -1361,7 +1369,7 @@ class SettingsView(tk.Frame):
         sel = self.saves_tree.selection()
         if sel and sel[0] in self.save_paths:
             try:
-                os.startfile(str(self.save_paths[sel[0]]))
+                open_path(str(self.save_paths[sel[0]]))
             except OSError as e:
                 messagebox.showerror(tr("Saves"), tr("Couldn't open the folder: {error}", error=e))
 
@@ -1478,7 +1486,7 @@ class SettingsView(tk.Frame):
         save_settings(s)
         self.saved = self._snapshot()
         exe, game = Path(self.info["exe"]), Path(self.info["game"])
-        if not any(exe.parent.glob("rexgpu-native*.dll")):
+        if not any(exe.parent.glob("rexgpu-native*.dll" if IS_WINDOWS else "librexgpu-native*.so")):
             messagebox.showerror(tr("Play"), tr("The native renderer (rexgpu-native) isn't next to eatlead.exe. "
                                                 "Reinstall to rebuild the game."))
             return
@@ -1570,7 +1578,8 @@ class Launcher:
 
     def locate(self):
         exe = filedialog.askopenfilename(title=tr("Locate eatlead.exe"),
-                                         filetypes=[("eatlead.exe", "eatlead.exe"), (tr("Programs"), "*.exe")])
+                                         filetypes=[("eatlead.exe", "eatlead.exe"), (tr("Programs"), "*.exe")]
+                                         if IS_WINDOWS else [(EXE_NAME, EXE_NAME), (tr("All files"), "*")])
         if not exe:
             return
         game = filedialog.askdirectory(title=tr("Choose the extracted game folder (the one with default.xex)"))

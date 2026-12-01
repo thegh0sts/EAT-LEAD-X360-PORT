@@ -4,8 +4,8 @@ A native Windows build of *Eat Lead: The Return of Matt Hazard* (Xbox 360, Vicio
 made by statically recompiling the game's code to C++ with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).
 No game files are included: you need your own copy of the Xbox 360 game.
 
-**Status: 0.1.0, the first release.** Boots to the main menu and plays the first level with the native Vulkan
-renderer, at 30 or 60 FPS and up to 4K, with PlayStation button prompts for PlayStation pads.
+**Status: 0.2.0.** Boots to the main menu and plays the first level with the native Vulkan renderer, at 30 or
+60 FPS and 720p to 4K, with PlayStation button prompts for PlayStation pads, in all five of the game's languages.
 
 ## Installing (players)
 
@@ -17,6 +17,9 @@ renderer, at 30 or 60 FPS and up to 4K, with PlayStation button prompts for Play
 3. The same exe is the launcher afterwards: settings, **Save settings** and **Play**.
 
 Needs Windows 10/11 (64-bit), a Vulkan GPU, about 25 GB free and your own copy of the game.
+
+**Linux (experimental):** download `EatLead-linux-x86_64` instead, `chmod +x` it and run it. It builds the game in a
+container, so it needs Podman or Docker (SteamOS 3.5+ has Podman); see [docs/linux.md](docs/linux.md).
 
 ### Launcher settings
 

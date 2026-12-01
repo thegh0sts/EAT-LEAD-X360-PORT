@@ -1762,4 +1762,30 @@ TEXT = {
         "2 enregistre le rendu sur un deuxième thread : plus rapide dans les scènes chargées. 3 copie aussi les textures sur un troisième thread, pour moins d'à-coups au chargement des zones. Auto choisit {n} sur ce PC. Revenez à 1 si l'image scintille ou si des objets disparaissent.",
         '2 graba el dibujado en un segundo hilo: más rápido en escenas cargadas. 3 también copia las texturas en un tercer hilo, para menos tirones al cargar zonas. Automático elige {n} en este PC. Vuelve a 1 si la imagen parpadea o faltan objetos.',
         "2 registra il disegno su un secondo thread: più veloce nelle scene affollate. 3 copia anche le texture su un terzo thread, per meno scatti quando si caricano le zone. Automatico sceglie {n} su questo PC. Torna a 1 se l'immagine sfarfalla o mancano oggetti."),
+    # Linux installer (1 Dec, 0.2.0): from the Bourne port's translations.
+    'Looking for Podman or Docker (the build runs in a container)...': (
+        'Suche nach Podman oder Docker (der Build läuft in einem Container)...',
+        'Recherche de Podman ou Docker (la compilation se fait dans un conteneur)...',
+        'Buscando Podman o Docker (la compilación se hace en un contenedor)...',
+        'Ricerca di Podman o Docker (la compilazione avviene in un container)...'),
+    'Downloading the build container (about 2 GB, first install only)...': (
+        'Build-Container wird heruntergeladen (etwa 2 GB, nur bei der ersten Installation)...',
+        'Téléchargement du conteneur de compilation (environ 2 Go, première installation seulement)...',
+        'Descargando el contenedor de compilación (unos 2 GB, solo la primera instalación)...',
+        'Download del container di compilazione (circa 2 GB, solo alla prima installazione)...'),
+    'Podman wasn\'t found. SteamOS 3.5 and newer include it: update SteamOS (Settings, System), then run the installer again.': (
+        'Podman wurde nicht gefunden. SteamOS 3.5 und neuer enthalten es: Aktualisiere SteamOS (Einstellungen, System) und starte den Installer dann erneut.',
+        'Podman est introuvable. SteamOS 3.5 et plus récent l\'incluent : mettez SteamOS à jour (Paramètres, Système), puis relancez l\'installateur.',
+        'No se encontró Podman. SteamOS 3.5 y posteriores lo incluyen: actualiza SteamOS (Ajustes, Sistema) y vuelve a ejecutar el instalador.',
+        'Podman non trovato. SteamOS 3.5 e successivi lo includono: aggiorna SteamOS (Impostazioni, Sistema), poi riavvia il programma di installazione.'),
+    'The game is built in a container, and neither Podman nor Docker was found.\nInstall Podman with your package manager{command}, then run the installer again.': (
+        'Das Spiel wird in einem Container gebaut, aber weder Podman noch Docker wurde gefunden.\nInstalliere Podman mit deinem Paketmanager{command} und starte den Installer dann erneut.',
+        'Le jeu est compilé dans un conteneur, et ni Podman ni Docker n\'a été trouvé.\nInstallez Podman avec votre gestionnaire de paquets{command}, puis relancez l\'installateur.',
+        'El juego se compila en un contenedor y no se encontró ni Podman ni Docker.\nInstala Podman con tu gestor de paquetes{command} y vuelve a ejecutar el instalador.',
+        'Il gioco viene compilato in un container, ma non sono stati trovati né Podman né Docker.\nInstalla Podman con il tuo gestore di pacchetti{command}, poi riavvia il programma di installazione.'),
+    'The installer reads your ISO and builds the game on this PC, inside a container (Podman or Docker), so nothing else needs installing. The first install downloads the build container (about 2 GB) and can take a while. The Linux version is an experimental beta.': (
+        'Der Installer liest deine ISO und baut das Spiel auf diesem PC in einem Container (Podman oder Docker), sodass sonst nichts installiert werden muss. Die erste Installation lädt den Build-Container herunter (etwa 2 GB) und kann eine Weile dauern. Die Linux-Version ist eine experimentelle Beta.',
+        'L\'installateur lit votre ISO et compile le jeu sur ce PC, dans un conteneur (Podman ou Docker) : rien d\'autre à installer. La première installation télécharge le conteneur de compilation (environ 2 Go) et peut prendre un moment. La version Linux est une bêta expérimentale.',
+        'El instalador lee tu ISO y compila el juego en este PC, dentro de un contenedor (Podman o Docker), así que no hace falta instalar nada más. La primera instalación descarga el contenedor de compilación (unos 2 GB) y puede tardar un rato. La versión para Linux es una beta experimental.',
+        'Il programma di installazione legge la tua ISO e compila il gioco su questo PC, dentro un container (Podman o Docker), quindi non serve installare altro. La prima installazione scarica il container di compilazione (circa 2 GB) e può richiedere un po\' di tempo. La versione Linux è una beta sperimentale.'),
 }

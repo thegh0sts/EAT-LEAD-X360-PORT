@@ -6,14 +6,72 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-12-01 19:25)
+## Resume here (updated 2026-12-01 21:15)
 
 - **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
   **Pushed 30 Nov 23:10: `598755c` on main** (areas 1-2, Bourne 0.3.8 ports, 0127 cyan fix, 1080p back; diagnostics
   in patches-off). Local main now tracks origin/main. The Bourne 0.3.9 / 007 0.2.6 ports below are committed and
   pushed (user, 1 Dec). Area 2 A/B passed (Render threads 1 vs 3: "no issues so far"). Area 3 tested, committed and pushed (below).
-  **Next:** build and test area 4 (below). Before a release: test the redone desktop shortcut fix (below).
-- **Area 4 written (1 Dec 19:25, not built):** 007's native 0115-0117 and 0119-0121 and 007's SDK 0032 as **SDK
+  Area 4 tested ("game works", 19:28) and committed.
+  Desktop shortcut fix tested from a rebuilt installer (user, 20:31: "shortcut fixed").
+  PlayStation title text checked in another language (user, 20:34). **Released as v0.2.0** (user's choice, not
+  0.1.2): CMakeLists project/EATLEAD_RELEASE, launcher VERSION / GAME_VERSION and README status 0.2.0,
+  docs/release-0.2.0.md. Release steps: commit, rebuild the game and installer (launcher shows 0.2.0), tag v0.2.0,
+  `gh release create v0.2.0 installer\dist\EatLead.exe --notes-file docs\release-0.2.0.md`.
+  **After the release:** decal-on-decal flicker (24-bit depth rounding idea), a full install from a disc image, .wmv
+  videos, other fractional scales, play past the first level.
+- **Linux version (1 Dec 21:15, written to the PC, not built; user: "make a linux workflow so we can release a linux
+  version"):** ported from the Bourne port's Linux build (Eat Lead's installer is Bourne's). The game builds on the
+  player's PC inside Bourne's build image `ghcr.io/thegh0sts/tbc-build:sniper-1` (Podman or Docker; Steam Runtime
+  sniper, clang 21: runs on glibc 2.31+ and the Steam Deck). **Files:** `.github/workflows/linux.yml` (tag v* or by
+  hand: pulls the image, takes the Linux SDK bundle `rexglue-sdk-0.10.1-elN-linux-amd64.zip` from this repo's "sdk"
+  pre-release or builds and uploads it (made the first time), builds `EatLead-linux-x86_64` in the image, adds it to
+  the tag's release after waiting for `gh release create`); `tools/linux/build_sdk_in_container.sh` (reads SDK_TAG,
+  SKULL_COMMIT, PATCHES from build_sdk.bat and SDK_BUNDLE from build_installer.bat; + Skullburglar's Linux patches
+  0012 0013 0014 0022; no Xenos, no FidelityFX) and `build_sdk.sh` (by hand, Docker); `installer/build_installer.sh`;
+  `installer/icon.png`; `docs/linux.md`. **Code:** eatlead_installer.py (IS_WINDOWS / IS_LINUX, data_home
+  ~/.local/share/EatLeadPC, host_env, open_path, extract_zip keeping exec bits, ensure_container / container_command
+  / build_linux / make_launchers_linux (Play.sh, eat-lead.desktop in applications and on the desktop),
+  copy_plugins_and_licences, Linux install note, icon.png); eatlead_launcher.py (LAUNCHER_ASSET
+  EatLead-linux-x86_64 for the update check, user data $XDG_DATA_HOME/eatlead, open_path, librexgpu-native*.so
+  check, locate dialog); launcher_text.py (the 5 container strings, from Bourne's translations); CMakeLists
+  (librexgpu-native[rd].so from the SDK's lib/, runtime .so beside the game, FidelityFX DLL steps Windows only);
+  src/frame_pacing.cpp (Bourne's: clock_nanosleep), gpu_preload.cpp (dlopen + BOTS_GFX_DEPTH_BIAS_SCALE=4 via
+  setenv), version_log.cpp (options from /proc/self/cmdline), pad_prompts.cpp (/proc/self/mem + readable
+  /proc/self/maps regions). **Checked in the cloud:** Skullburglar's Linux patches + Eat Lead SDK 0001-0022 apply on
+  v0.10.1; the Linux install steps run (bundle unpacks with exec bits, container command, Play.sh, .desktop); the
+  changed sources compile for Linux (clang) and their Windows branches against stub headers; the title-text scan finds
+  and rewrites text on a write-protected page; workflow YAML parses; the sed name lookups read the real files.
+  **Not checked:** that tbc-build is public on ghcr.io (Bourne's players pull it, so it should be; the workflow
+  explains if not), an actual Linux SDK build and game build. **Test:** a by-hand workflow run, then a Linux (or WSL2)
+  install from the disc image.
+- **B quits / "B Quit" hint in every language (1 Dec 20:20, built and tested by the user):** the hint and B-quit only
+  worked in English: menu_quit.cpp knew the main menu and loading screen by English's action addresses, and every
+  language's text files move the objects. --menu_trace in all five (logs 089-095): the same action sequence, other
+  addresses. Main menu / loading screen Show: eng F3AC0958 / F5D8B13C, fre F3AC0CE8 / F5D8B2FC, ger F3AC0908 /
+  F5D8B1CC, ita F3AC0B48 / F5D8B36C, spa F3AC0D08 / F5D8B1FC. kLanguages holds the pairs; the first main menu Show
+  picks the language (logged "main menu actions for <language>") and only its pair counts after that. User: works
+  in every language (20:24). **Translated hint (20:20, tested by the user 20:29: right language in each):** tools/make_hints.py makes b_quit[_ps]_fr / _de /
+  _it / _es.png ("Quitter", "Beenden", "Esci", "Salir"; the original discs, label in DejaVu Sans Condensed matched to
+  the original "Quit"); all ten images 200x44 with the content on the right (English's pixels unchanged, only
+  padded); menu_hint_images lists the five pairs, menu_quit picks 1 + 2 * language (+1 PlayStation); menu_hint_pos
+  1624,982 (right edge still 1824). The installer copies assets\hints\*.* already.
+  **Menu character model missing in non-English runs (1 Dec 19:35): not reproduced** (later runs in all five languages
+  with and without PlayStation prompts showed it; tile log identical French vs English). Likely the first runs after
+  clearing the pipeline cache (draws wait for their pipelines). Native **0128-tile-resolve-log** (diagnostic:
+  BOTS_GFX_NO_TILES=1, BOTS_GFX_TILE_LOG=1) is in native-plugin/patches; move it to patches-off before committing.
+  Note: the menu model is drawn into a 1024x1024 target in two tiles (704 + 320: 1C071000 into 1C05B000), so
+  BOTS_GFX_NO_TILES=1 hides its right part in any language.
+- **"Press OPTIONS to start" in all five languages (1 Dec 19:40, written to the PC, not built):** src/pad_prompts.cpp.
+  The title text is string 38C50007 in each Games/<lang>/0000000100000001.loc: eng "Press the START button" (22), fre
+  "Appuyez sur touche START" (24), ger "START-Taste drücken" (19), ita "Premi Pulsante START" (20), spa "Pulsar el
+  Botón START" (21). PlayStation text: "Press OPTIONS to start", "Appuyez sur OPTIONS", "OPTIONS drücken", "Premi
+  tasto OPTIONS", "Pulsar Botón OPTIONS", padded with spaces on both sides to the original's length (the table can't
+  grow). Texts are char16_t now (ü / ó); one guest-memory scan looks for all five; scanning stops once any is
+  found (only the game's language is loaded). Checked in the cloud: compiles (stub headers), each original matches its
+  .loc once, lengths equal. **Test:** PlayStation prompts, game language French / German / Italian / Spanish (launcher
+  Audio tab), title screen shows the new text centred; Xbox pad switches it back.
+- **Area 4 (1 Dec 19:25; built and tested by the user 19:28: "game works"; committed and pushed 1 Dec):** 007's native 0115-0117 and 0119-0121 and 007's SDK 0032 as **SDK
   0022-native-device-extensions** (VK_KHR_push_descriptor, extended dynamic state 1/2/3, pipeline libraries enabled
   when offered; comments renumbered, code unchanged). 0115 push descriptors for the pixel shader's textures (on;
   BOTS_GFX_PUSH_DESCRIPTORS=0 off; pipelines rebuilt once at the first start), 0116 hot page draw limit (a hot page
@@ -154,7 +212,7 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   cinematic look right with 0127 (user), so the 19 Nov 1.5x "cyan cutscene" was the same tile-resolve bug. Launcher
   render resolution is 720p / 1080p / 1440p / 2160p again (SCALES, default still 2x; saved choices unchanged).
 - **Open items:** full install from a disc image untested; decal-on-decal flicker; other fractional scales untested;
-  "Press OPTIONS to start" in the other languages; .wmv videos; only the first level played.
+  .wmv videos; only the first level played.
 - **Release lessons (from Bourne 0.3.8):** bump the SDK bundle name (el4 -> el5 ...) for any SDK or renderer change
   (the installer skips unpacking when `.eatlead-sdk` matches, and the game's rex_app.cpp comes from the SDK);
   bump OWN_PATCHES when a patch's content changes; no parentheses in `rem` lines inside batch `if (...)` blocks;
@@ -220,7 +278,7 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   A "B Quit" hint (Xbox or PS art) shows bottom-right on the main menu (native patch 0013).
 - **PlayStation prompts** (`src/pad_prompts.cpp`, native patch 0014): `--pad_prompts=auto|playstation|xbox`;
   the button sheets are replaced with PS art and "Press the START button" becomes "Press OPTIONS to start"
-  (English only so far).
+  (all five languages since 1 Dec).
 - **Lighting above render scale 1** (2026-11-19): bright, hard-edged patches of light on walls at 4K, gone at
   scale 1. The deferred lights find their G-buffer texels from the pixel position (vPos, ps_param_gen), which the
   SDK's translator gave in host pixels: Skullburglar's SDK patch 0003 adds `Features::render_scale` (the native

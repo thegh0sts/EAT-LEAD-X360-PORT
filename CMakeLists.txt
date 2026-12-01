@@ -4,8 +4,8 @@
 
 cmake_minimum_required(VERSION 3.25)
 # The release number, shown in the log's first line (version_log.cpp).
-project(eatlead VERSION 0.1.1 LANGUAGES CXX)
-set(EATLEAD_RELEASE "0.1.1")
+project(eatlead VERSION 0.2.0 LANGUAGES CXX)
+set(EATLEAD_RELEASE "0.2.0")
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,19 +49,39 @@ target_compile_definitions(eatlead PRIVATE EATLEAD_VERSION="${EATLEAD_RELEASE}")
 get_filename_component(EATLEAD_SDK_BIN "${rexglue_DIR}/../../../bin" ABSOLUTE)
 file(WRITE ${CMAKE_BINARY_DIR}/copy_if_exists.cmake
     "if(EXISTS \"\${SRC}\")\n  file(COPY \"\${SRC}\" DESTINATION \"\${DST}\")\nendif()\n")
+# The plugin's file: rexgpu-native[rd].dll in the SDK's bin\ on Windows, librexgpu-native[rd].so in its lib/ on Linux.
+if(WIN32)
+    set(EATLEAD_NATIVE_PLUGIN "${EATLEAD_SDK_BIN}/rexgpu-native$<$<CONFIG:RelWithDebInfo>:rd>$<$<CONFIG:Debug>:d>.dll")
+else()
+    get_filename_component(EATLEAD_SDK_LIB "${rexglue_DIR}/../.." ABSOLUTE)
+    set(EATLEAD_NATIVE_PLUGIN "${EATLEAD_SDK_LIB}/librexgpu-native$<$<CONFIG:RelWithDebInfo>:rd>$<$<CONFIG:Debug>:d>.so")
+endif()
 add_custom_command(TARGET eatlead POST_BUILD
     COMMAND ${CMAKE_COMMAND}
-        "-DSRC=${EATLEAD_SDK_BIN}/rexgpu-native$<$<CONFIG:RelWithDebInfo>:rd>$<$<CONFIG:Debug>:d>.dll"
+        "-DSRC=${EATLEAD_NATIVE_PLUGIN}"
         "-DDST=$<TARGET_FILE_DIR:eatlead>"
         -P ${CMAKE_BINARY_DIR}/copy_if_exists.cmake
     VERBATIM)
+
+# Linux: the game finds its shared libraries next to itself (the SDK sets the RPATH to $ORIGIN), but the SDK's setup
+# only copies them there on Windows and macOS. Copy the runtime (and Tracy, when the SDK has it as a shared library)
+# next to eatlead, as on Windows (from the Bourne port).
+if(UNIX AND NOT APPLE)
+    foreach(_eatlead_lib rex::runtime rexruntime rex::TracyClient TracyClient)
+        if(TARGET ${_eatlead_lib})
+            add_custom_command(TARGET eatlead POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:${_eatlead_lib}> $<TARGET_FILE_DIR:eatlead>
+                VERBATIM)
+        endif()
+    endforeach()
+endif()
 
 # AMD FidelityFX runtime DLL (amd_fidelityfx_dx12*.dll, 5 MB). With SDK patch 0018 the runtime delay-loads it and
 # only present_effect=fsr2/fsr3 (not offered by the launcher) would use it, falling back to fsr without it; fsr and
 # cas are the SDK's own shaders. So it's left out of the game folder, and copies left there by earlier builds are
 # removed, with the old Xenos plugin (found in the Bourne port). An older SDK imports it at start-up: then it's
 # still copied.
-if(EATLEAD_FFX_OPTIONAL)
+if(WIN32 AND EATLEAD_FFX_OPTIONAL)
     add_custom_command(TARGET eatlead POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E rm -f
             $<TARGET_FILE_DIR:eatlead>/amd_fidelityfx_dx12.dll
@@ -69,7 +89,7 @@ if(EATLEAD_FFX_OPTIONAL)
             $<TARGET_FILE_DIR:eatlead>/rexgpu-xenos.dll
             $<TARGET_FILE_DIR:eatlead>/rexgpu-xenosrd.dll
         COMMENT "Removing unused DLLs from earlier builds")
-else()
+elseif(WIN32)
     file(GLOB EATLEAD_FFX_DLLS "${EATLEAD_SDK_BIN}/amd_fidelityfx_dx12*.dll")
     if(EATLEAD_FFX_DLLS)
         add_custom_command(TARGET eatlead POST_BUILD
