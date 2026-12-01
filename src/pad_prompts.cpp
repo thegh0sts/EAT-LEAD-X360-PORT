@@ -17,7 +17,9 @@
 // it's rewritten in guest memory, where the file is loaded, to "Press OPTIONS to start": the same length, so the
 // string table needs no other change; switching back restores it. Found once by scanning guest memory for the
 // string on a background thread (retried every few seconds until the text file is loaded), through
-// Read/WriteProcessMemory so a page that changes protection fails rather than crashes. English only so far.
+// Read/WriteProcessMemory so a page that changes protection fails rather than crashes. All five languages on the
+// disc (string 38C50007 in each .loc, 1 Dec): a shorter text is padded with spaces on both sides to the original's
+// length, so it stays centred.
 
 #include "generated/default/eatlead_pch.h"
 
@@ -39,6 +41,7 @@
 #endif
 #include <algorithm>
 #include <string>
+#include <string_view>
 
 #include <rex/cvar.h>
 #include <rex/input/pad_style.h>
@@ -51,22 +54,38 @@ REXCVAR_DEFINE_INT32(pad_prompts_active, 0, "Input",
 
 namespace {
 
-std::vector<uint8_t> Utf16Be(const char* text) {
+std::vector<uint8_t> Utf16Be(std::u16string_view text) {
   std::vector<uint8_t> out;
-  for (const char* c = text; *c; ++c) out.insert(out.end(), {0, uint8_t(*c)});
+  for (char16_t c : text) out.insert(out.end(), {uint8_t(c >> 8), uint8_t(c & 0xFF)});
   return out;
 }
 
-// Original and PlayStation text, the same length.
+// The game's text and the PlayStation one, which is at most as long: padded with spaces on both sides to the same
+// length (the string table can't grow).
 struct TextSwap {
-  const char* xbox;
-  const char* playstation;
+  const char16_t* xbox;
+  const char16_t* playstation;
 };
 
 constexpr TextSwap kTexts[] = {
-    {"Press the START button", "Press OPTIONS to start"},
+    {u"Press the START button", u"Press OPTIONS to start"},  // eng
+    {u"Appuyez sur touche START", u"Appuyez sur OPTIONS"},   // fre
+    {u"START-Taste dr\u00fccken", u"OPTIONS dr\u00fccken"},    // ger
+    {u"Premi Pulsante START", u"Premi tasto OPTIONS"},       // ita
+    {u"Pulsar el Bot\u00f3n START", u"Pulsar Bot\u00f3n OPTIONS"},  // spa
 };
 constexpr size_t kTextCount = sizeof(kTexts) / sizeof(kTexts[0]);
+
+std::vector<uint8_t> XboxText(size_t i) { return Utf16Be(kTexts[i].xbox); }
+
+std::vector<uint8_t> PlayStationText(size_t i) {
+  const std::u16string_view xbox = kTexts[i].xbox, play = kTexts[i].playstation;
+  const size_t pad = xbox.size() > play.size() ? xbox.size() - play.size() : 0;
+  std::u16string text(pad / 2, u' ');
+  text += play.substr(0, xbox.size());
+  text.append(pad - pad / 2, u' ');
+  return Utf16Be(text);
+}
 
 // Guest memory is read and written through ReadProcessMemory / WriteProcessMemory, which fail instead of faulting:
 // pages can change protection under us (the renderer's write tracking), and the first build, reading directly,
@@ -96,29 +115,36 @@ bool GuestEquals(const uint8_t* base, uint32_t a, const std::vector<uint8_t>& te
   return ReadGuest(base, a, now.data(), now.size()) && now == text;
 }
 
-// Every copy of `needle` in committed guest memory from 0x40000000 (at most 8), read 1 MB at a time.
-std::vector<uint32_t> FindInGuest(const uint8_t* base, const std::vector<uint8_t>& needle) {
-  std::vector<uint32_t> found;
+// Every copy of each needle in committed guest memory from 0x40000000 (at most 8 each), read 1 MB at a time: one
+// pass over memory for all the languages.
+std::vector<std::vector<uint32_t>> FindInGuest(const uint8_t* base, const std::vector<std::vector<uint8_t>>& needles) {
+  std::vector<std::vector<uint32_t>> found(needles.size());
 #ifdef _WIN32
+  size_t longest = 0;
+  for (const auto& n : needles) longest = std::max(longest, n.size());
   constexpr size_t kChunk = 1 << 20;
-  std::vector<uint8_t> buf(kChunk + needle.size());
+  std::vector<uint8_t> buf(kChunk + longest);
   uint64_t addr = 0x40000000;
-  while (addr < 0xFFFF0000ull && found.size() < 8) {
+  while (addr < 0xFFFF0000ull) {
     MEMORY_BASIC_INFORMATION info{};
     if (!VirtualQuery(base + addr, &info, sizeof(info))) break;
     const uint64_t region_end = uint64_t(static_cast<const uint8_t*>(info.BaseAddress) - base) + info.RegionSize;
     if (region_end <= addr) break;
     if (info.State == MEM_COMMIT) {
       const uint64_t end = std::min<uint64_t>(region_end, 0xFFFF0000ull);
-      for (uint64_t at = addr; at < end && found.size() < 8; at += kChunk) {
-        const size_t size = size_t(std::min<uint64_t>(kChunk + needle.size() - 1, end - at));
-        if (size < needle.size() || !ReadGuest(base, at, buf.data(), size)) continue;
+      for (uint64_t at = addr; at < end; at += kChunk) {
+        const size_t size = size_t(std::min<uint64_t>(kChunk + longest - 1, end - at));
+        if (!ReadGuest(base, at, buf.data(), size)) continue;
         const auto first = buf.begin(), last = buf.begin() + ptrdiff_t(size);
-        for (auto p = first; found.size() < 8;) {
-          p = std::search(p, last, needle.begin(), needle.end());
-          if (p == last) break;
-          if (size_t(p - first) < kChunk) found.push_back(uint32_t(at + uint64_t(p - first)));
-          p += ptrdiff_t(needle.size());
+        for (size_t i = 0; i < needles.size(); ++i) {
+          const auto& needle = needles[i];
+          if (size < needle.size()) continue;
+          for (auto p = first; found[i].size() < 8;) {
+            p = std::search(p, last, needle.begin(), needle.end());
+            if (p == last) break;
+            if (size_t(p - first) < kChunk) found[i].push_back(uint32_t(at + uint64_t(p - first)));
+            p += ptrdiff_t(needle.size());
+          }
         }
       }
     }
@@ -126,7 +152,7 @@ std::vector<uint32_t> FindInGuest(const uint8_t* base, const std::vector<uint8_t
   }
 #else
   (void)base;
-  (void)needle;
+  (void)needles;
 #endif
   return found;
 }
@@ -151,16 +177,15 @@ void SwapTexts(uint8_t* base, bool ps) {
   Texts& t = T();
   std::lock_guard<std::mutex> lock(t.mutex);
   if (t.scanning) return;
-  bool missing = false;
+  // Only the game's language is loaded, so one of the texts is found; scan until any is.
+  bool missing = true;
   for (size_t i = 0; i < kTextCount; ++i) {
-    const auto xbox = Utf16Be(kTexts[i].xbox), play = Utf16Be(kTexts[i].playstation);
+    const auto xbox = XboxText(i), play = PlayStationText(i);
     auto& list = t.addresses[i];
     // Drop copies that are neither text any more (freed or reused).
     std::erase_if(list, [&](uint32_t a) { return !GuestEquals(base, a, xbox) && !GuestEquals(base, a, play); });
-    if (list.empty()) {
-      missing = true;
-      continue;
-    }
+    if (list.empty()) continue;
+    missing = false;
     if (t.applied && ps == t.last_ps) continue;
     for (uint32_t a : list) WriteGuest(base, a, (ps ? play : xbox).data(), xbox.size());
   }
@@ -172,13 +197,15 @@ void SwapTexts(uint8_t* base, bool ps) {
     ++t.scans;
     t.next = now + std::chrono::seconds(3);
     std::thread([base] {
-      std::vector<uint32_t> found[kTextCount];
-      for (size_t i = 0; i < kTextCount; ++i) found[i] = FindInGuest(base, Utf16Be(kTexts[i].xbox));
+      std::vector<std::vector<uint8_t>> needles;
+      for (size_t i = 0; i < kTextCount; ++i) needles.push_back(XboxText(i));
+      const auto found = FindInGuest(base, needles);
       Texts& t = T();
       std::lock_guard<std::mutex> lock(t.mutex);
+      static constexpr const char* kLanguages[kTextCount] = {"eng", "fre", "ger", "ita", "spa"};
       for (size_t i = 0; i < kTextCount; ++i) {
         for (uint32_t a : found[i]) {
-          REXLOG_INFO("pad_prompts: \"{}\" at {:08X}", kTexts[i].xbox, a);
+          REXLOG_INFO("pad_prompts: title text ({}) at {:08X}", kLanguages[i], a);
           if (std::find(t.addresses[i].begin(), t.addresses[i].end(), a) == t.addresses[i].end())
             t.addresses[i].push_back(a);
         }
