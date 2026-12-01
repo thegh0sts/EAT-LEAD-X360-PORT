@@ -6,15 +6,29 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-12-01 18:45)
+## Resume here (updated 2026-12-01 21:30)
 
 - **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
   **Pushed 30 Nov 23:10: `598755c` on main** (areas 1-2, Bourne 0.3.8 ports, 0127 cyan fix, 1080p back; diagnostics
-  in patches-off). Local main now tracks origin/main. **Next:** area 2 A/B (first level at 2x, Render threads 1 vs 3),
-  then area 3 (native 0102-0114 + 007's SDK 0029-0031 as Eat Lead SDK 0019 on). Before a release: test the redone desktop
-  shortcut fix (below).
-- **Bourne 0.3.9 / 007 0.2.6 fixes ported (1 Dec 18:45, user: "add the same SDK patches to Eat Lead"; written to the
-  PC, not built or committed):** SDK 0017-config-save-escape (the debug menu's Save to config wrote strings
+  in patches-off). Local main now tracks origin/main. The Bourne 0.3.9 / 007 0.2.6 ports below are committed and
+  pushed (user, 1 Dec). Area 2 A/B passed (Render threads 1 vs 3: "no issues so far"). **Next:** build and test area 3
+  (below), then area 4. Before a release: test the redone desktop shortcut fix (below).
+- **Area 3 written (1 Dec 21:30, not built):** 007's native 0102-0114 (no 0108: dropped in 007) and 007's SDK
+  0029-0031 as **SDK 0019-cp-before-guest-write, 0020-packet-profile, 0021-invalidation-pages** (references to the SDK
+  numbers in the native patches' comments renumbered to match; code unchanged). 0102 upload hoisting (on;
+  BOTS_GFX_HOIST_UPLOADS=0 off), 0103 upload worker (BOTS_GFX_UPLOAD_WORKER=1, needs SDK 0019), 0104 tracker read
+  bitmap + memo (BOTS_GFX_TRACKER_MEMO=0 off), 0105 CP packet profile (needs SDK 0020; BOTS_DRAW_PROFILE=1 +
+  BOTS_CP_PACKETS=1), 0106 PM4 fast path (on; BOTS_GFX_FAST_PM4=0 off), 0107 hoist diagnostic (BOTS_GFX_HOIST_DIAG=1),
+  0109 memory sync profile, 0110 texture index by 64 KB block (on; BOTS_GFX_TEXTURE_INDEX=0 off), 0111 stream
+  diagnostic (BOTS_GFX_STREAM_DIAG=1), 0112 hot vertex pages (on; BOTS_GFX_HOT_PAGES=0 off), 0113 draw sub-phase
+  profile, 0114 draw trims. SDK 0021: BOTS_GFX_INVALIDATION_PAGES=1..32 (unset = SDK's 64, unchanged). OWN_PATCHES
+  own21, SDK bundle **el6**. Checked in the cloud: native 0102-0114 apply cleanly (no fuzz) on Skullburglar 67aacb2 +
+  Eat Lead's set (0001-0029, 0090-0100, 0118, 0122, 0127); SDK 0019-0021 apply in order after 0001-0018. **Test:**
+  build_native (full SDK rebuild), build, delete `Documents\eatlead\cache\native`, first level at 1x and 2x: same
+  picture as before; if anything is off, A/B with BOTS_GFX_HOT_PAGES=0, BOTS_GFX_FAST_PM4=0, BOTS_GFX_HOIST_UPLOADS=0
+  one at a time. BOTS_DRAW_PROFILE=1 for the per-frame profile lines in the log.
+- **Bourne 0.3.9 / 007 0.2.6 fixes ported (1 Dec 18:45, user: "add the same SDK patches to Eat Lead"; built,
+  tested, committed and pushed by the user, 1 Dec):** SDK 0017-config-save-escape (the debug menu's Save to config wrote strings
   unescaped: Windows paths such as log_file made eatlead.toml unparseable, so every setting in it was ignored; values
   from the command line / environment are no longer saved), 0018-fidelityfx-delay-load (rexruntime delay-loads
   amd_fidelityfx_dx12*.dll, only fsr2/fsr3 use it with a fallback to fsr; rexglue_setup_target copies it unless
@@ -139,8 +153,8 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
 | Project folder | `%USERPROFILE%\source\repos\EAT-LEAD-X360-PORT` |
 | Game files (extracted disc) | `EAT-LEAD-X360-PORT\eatlead-game` (5.6 GB): `default.xex`, `Cinematics`, `Configurations`, `Games`, `LoadingScreens`, `Maps`, `Movies` (.wmv), `Regions`, `RenderConfig`, `Sounds`, `nxeart`, `$SystemUpdate` |
 | GitHub repository | thegh0sts/EAT-LEAD-X360-PORT |
-| SDK | ReXGlue v0.10.1 (`bd833a2`) with the project's `tools/sdk-patches` (0001-0016, tag own16), built by `tools/build_sdk.bat` / `build_native.bat` into `C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64` (RelWithDebInfo only, no Xenos) |
-| Native renderer | Skullburglar at `67aacb28670077e839f84931dee9b162526bbdb2` with the project's `native-plugin/patches` (0001-0029, 0090-0100, 0122: 007's set and numbers, from the 007 port after 0015; 0123-0126 diagnostics, 0127 tile resolve fit: Eat Lead's own) |
+| SDK | ReXGlue v0.10.1 (`bd833a2`) with Skullburglar's SDK patches (including 0031) and the project's `tools/sdk-patches` (0001-0021, tag own21), built by `tools/build_sdk.bat` / `build_native.bat` into `C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64` (RelWithDebInfo only, no Xenos) |
+| Native renderer | Skullburglar at `67aacb28670077e839f84931dee9b162526bbdb2` with the project's `native-plugin/patches` (0001-0029, 0090-0100, 0102-0114, 0118, 0122: 007's set and numbers, from the 007 port after 0015; 0127 tile resolve fit: Eat Lead's own; diagnostics 0123-0126 in patches-off) |
 | Runtime settings | `eatlead.toml` beside `eatlead.exe` (the launcher writes it) |
 | User data | `Documents\eatlead` (saves, `cache\native` pipeline cache) |
 
