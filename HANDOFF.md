@@ -6,14 +6,28 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-12-01 21:30)
+## Resume here (updated 2026-12-01 19:25)
 
 - **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
   **Pushed 30 Nov 23:10: `598755c` on main** (areas 1-2, Bourne 0.3.8 ports, 0127 cyan fix, 1080p back; diagnostics
   in patches-off). Local main now tracks origin/main. The Bourne 0.3.9 / 007 0.2.6 ports below are committed and
-  pushed (user, 1 Dec). Area 2 A/B passed (Render threads 1 vs 3: "no issues so far"). **Next:** build and test area 3
-  (below), then area 4. Before a release: test the redone desktop shortcut fix (below).
-- **Area 3 written (1 Dec 21:30, not built):** 007's native 0102-0114 (no 0108: dropped in 007) and 007's SDK
+  pushed (user, 1 Dec). Area 2 A/B passed (Render threads 1 vs 3: "no issues so far"). Area 3 tested, committed and pushed (below).
+  **Next:** build and test area 4 (below). Before a release: test the redone desktop shortcut fix (below).
+- **Area 4 written (1 Dec 19:25, not built):** 007's native 0115-0117 and 0119-0121 and 007's SDK 0032 as **SDK
+  0022-native-device-extensions** (VK_KHR_push_descriptor, extended dynamic state 1/2/3, pipeline libraries enabled
+  when offered; comments renumbered, code unchanged). 0115 push descriptors for the pixel shader's textures (on;
+  BOTS_GFX_PUSH_DESCRIPTORS=0 off; pipelines rebuilt once at the first start), 0116 hot page draw limit (a hot page
+  read by more than BOTS_GFX_HOT_MAX_DRAWS draws a frame, default 16, goes back to protection), 0117 extended dynamic
+  state (**off**: in 007 a pistol switched looks between frames; BOTS_GFX_DYNAMIC_STATE=1 to try), 0119 plain upscale
+  compares in pixels (MSAA letterbox fix in 007), 0120 decal depth slack (draws on D24FS8 with depth test, no depth
+  write, no guest bias get 8 float32 steps; BOTS_GFX_DECAL_DEPTH_SLACK=n, 0 off; may not touch Eat Lead's
+  decal-on-decal flicker, whose decals have a guest bias), 0121 SMAA 1x (BOTS_GFX_SMAA=1). Launcher: Anti-aliasing
+  Off / SMAA / FXAA (as 007; default still FXAA; always sets BOTS_GFX_SMAA). OWN_PATCHES own22, SDK bundle **el7**.
+  Checked in the cloud: native patches apply cleanly after area 3; SDK 0022 after 0001-0021; launcher compiles.
+  **Test:** build_native (full SDK rebuild), build, delete `Documents\eatlead\cache\native`, first level at 1x and
+  2x, the checkpoint cinematic, SMAA vs FXAA (BOTS_GFX_SMAA=1 with BOTS_GFX_FXAA=0), decals (posters, bullet holes)
+  for any change; then optionally BOTS_GFX_DYNAMIC_STATE=1.
+- **Area 3 (1 Dec 19:00; built and tested by the user 19:14: the checkpoint cinematic's heat haze shows with no cyan; committed and pushed 1 Dec):** 007's native 0102-0114 (no 0108: dropped in 007) and 007's SDK
   0029-0031 as **SDK 0019-cp-before-guest-write, 0020-packet-profile, 0021-invalidation-pages** (references to the SDK
   numbers in the native patches' comments renumbered to match; code unchanged). 0102 upload hoisting (on;
   BOTS_GFX_HOIST_UPLOADS=0 off), 0103 upload worker (BOTS_GFX_UPLOAD_WORKER=1, needs SDK 0019), 0104 tracker read
@@ -153,8 +167,8 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
 | Project folder | `%USERPROFILE%\source\repos\EAT-LEAD-X360-PORT` |
 | Game files (extracted disc) | `EAT-LEAD-X360-PORT\eatlead-game` (5.6 GB): `default.xex`, `Cinematics`, `Configurations`, `Games`, `LoadingScreens`, `Maps`, `Movies` (.wmv), `Regions`, `RenderConfig`, `Sounds`, `nxeart`, `$SystemUpdate` |
 | GitHub repository | thegh0sts/EAT-LEAD-X360-PORT |
-| SDK | ReXGlue v0.10.1 (`bd833a2`) with Skullburglar's SDK patches (including 0031) and the project's `tools/sdk-patches` (0001-0021, tag own21), built by `tools/build_sdk.bat` / `build_native.bat` into `C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64` (RelWithDebInfo only, no Xenos) |
-| Native renderer | Skullburglar at `67aacb28670077e839f84931dee9b162526bbdb2` with the project's `native-plugin/patches` (0001-0029, 0090-0100, 0102-0114, 0118, 0122: 007's set and numbers, from the 007 port after 0015; 0127 tile resolve fit: Eat Lead's own; diagnostics 0123-0126 in patches-off) |
+| SDK | ReXGlue v0.10.1 (`bd833a2`) with Skullburglar's SDK patches (including 0031) and the project's `tools/sdk-patches` (0001-0022, tag own22), built by `tools/build_sdk.bat` / `build_native.bat` into `C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64` (RelWithDebInfo only, no Xenos) |
+| Native renderer | Skullburglar at `67aacb28670077e839f84931dee9b162526bbdb2` with the project's `native-plugin/patches` (0001-0029, 0090-0100, 0102-0117, 0118-0121, 0122: 007's set and numbers, from the 007 port after 0015; 0127 tile resolve fit: Eat Lead's own; diagnostics 0123-0126 in patches-off) |
 | Runtime settings | `eatlead.toml` beside `eatlead.exe` (the launcher writes it) |
 | User data | `Documents\eatlead` (saves, `cache\native` pipeline cache) |
 

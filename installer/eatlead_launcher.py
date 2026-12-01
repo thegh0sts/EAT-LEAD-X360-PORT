@@ -55,7 +55,8 @@ RES_SIZE = {"Original (720p)": (1280, 720), "1080p": (1920, 1080), "1440p": (256
 SCALES = ["1280×720 (original)", "1920×1080", "2560×1440", "3840×2160 (demanding)"]
 SCALE_FACTOR = {SCALES[0]: 1, SCALES[1]: 1.5, SCALES[2]: 2, SCALES[3]: 3}
 # "FXAA (strong)" was dropped (30 Nov): a saved choice of it becomes the default, FXAA (load_settings).
-AA = ["Off", "FXAA"]
+# SMAA 1x (native 0121, BOTS_GFX_SMAA): smoother edges than no AA without FXAA's blur (from 007, 1 Dec).
+AA = ["Off", "SMAA", "FXAA"]
 TEXTURE_FILTERING = ["Game's own", "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"]
 ANISOTROPY = {TEXTURE_FILTERING[1]: 4, TEXTURE_FILTERING[2]: 8, TEXTURE_FILTERING[3]: 16}
 # Only 30 and 60: the engine steps a fixed time per frame and has a 60 FPS mode of its own (src/fps_unlock.cpp);
@@ -531,13 +532,14 @@ def sync_game_toml(path: Path, wanted: dict, state: dict):
 
 
 def game_env(s):
-    """The native renderer's settings, read from the environment: render resolution, FXAA, texture filtering.
+    """The native renderer's settings, read from the environment: render resolution, FXAA / SMAA, texture filtering.
     (eatlead.exe sets BOTS_GFX_DEPTH_BIAS_SCALE itself, src/gpu_preload.cpp.)"""
     env = {}
     k = SCALE_FACTOR.get(s.get("render_scale"), 1)
     env["BOTS_GFX_RENDER_SCALE"] = f"{k:g}"
     # Always set, so a value left in the environment can't override the launcher.
     env["BOTS_GFX_FXAA"] = "1" if s.get("aa") == "FXAA" else "0"
+    env["BOTS_GFX_SMAA"] = "1" if s.get("aa") == "SMAA" else "0"
     aniso = ANISOTROPY.get(s.get("texture_filtering"), 0)
     if aniso:
         env["BOTS_GFX_FORCE_ANISO"] = str(aniso)
@@ -798,7 +800,7 @@ def slide_switch(parent, v, bg):
 CHOICE_LABELS = {
     "resolution": {RESOLUTIONS[0]: "720p", RESOLUTIONS[1]: "1080p", RESOLUTIONS[2]: "1440p", RESOLUTIONS[3]: "4K"},
     "render_scale": {SCALES[0]: "720p", SCALES[1]: "1080p", SCALES[2]: "1440p", SCALES[3]: "2160p"},
-    "aa": {AA[0]: "Off", AA[1]: "FXAA"},
+    "aa": {AA[0]: "Off", AA[1]: "SMAA", AA[2]: "FXAA"},
     "render_threads": {RENDER_THREADS[1]: "1"},
     "language": {"English": "EN", "German": "DE", "French": "FR", "Spanish": "ES", "Italian": "IT"},
     "fps": {FPS[0]: "30", FPS[1]: "60"},
