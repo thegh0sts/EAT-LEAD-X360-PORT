@@ -1,3 +1,5 @@
+<img width="1672" height="941" alt="Eat Lead_ Recomp Edition" src="https://github.com/user-attachments/assets/60627623-b932-497c-86bd-3d6b9eb81a0e" />
+
 # Eat Lead: The Return of Matt Hazard: PC recompilation
 
 A native Windows build of *Eat Lead: The Return of Matt Hazard* (Xbox 360, Vicious Cycle / D3 Publisher, 2009),
