@@ -6,7 +6,7 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-12-01 21:15)
+## Resume here (updated 2026-12-01 22:13)
 
 - **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
   **Pushed 30 Nov 23:10: `598755c` on main** (areas 1-2, Bourne 0.3.8 ports, 0127 cyan fix, 1080p back; diagnostics
@@ -14,14 +14,15 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   pushed (user, 1 Dec). Area 2 A/B passed (Render threads 1 vs 3: "no issues so far"). Area 3 tested, committed and pushed (below).
   Area 4 tested ("game works", 19:28) and committed.
   Desktop shortcut fix tested from a rebuilt installer (user, 20:31: "shortcut fixed").
-  PlayStation title text checked in another language (user, 20:34). **Released as v0.2.0** (user's choice, not
+  PlayStation title text checked in another language (user, 20:34). Linux version and "Press OPTIONS to start" in
+  all five languages both done (user, 22:13). **Released as v0.2.0** (user's choice, not
   0.1.2): CMakeLists project/EATLEAD_RELEASE, launcher VERSION / GAME_VERSION and README status 0.2.0,
   docs/release-0.2.0.md. Release steps: commit, rebuild the game and installer (launcher shows 0.2.0), tag v0.2.0,
   `gh release create v0.2.0 installer\dist\EatLead.exe --notes-file docs\release-0.2.0.md`.
   **After the release:** decal-on-decal flicker (24-bit depth rounding idea), a full install from a disc image, .wmv
   videos, other fractional scales, play past the first level.
-- **Linux version (1 Dec 21:15, written to the PC, not built; user: "make a linux workflow so we can release a linux
-  version"):** ported from the Bourne port's Linux build (Eat Lead's installer is Bourne's). The game builds on the
+- **Linux version (1 Dec 21:15, written; user 22:13: fixed / done; user's request: "make a linux workflow so we can
+  release a linux version"):** ported from the Bourne port's Linux build (Eat Lead's installer is Bourne's). The game builds on the
   player's PC inside Bourne's build image `ghcr.io/thegh0sts/tbc-build:sniper-1` (Podman or Docker; Steam Runtime
   sniper, clang 21: runs on glibc 2.31+ and the Steam Deck). **Files:** `.github/workflows/linux.yml` (tag v* or by
   hand: pulls the image, takes the Linux SDK bundle `rexglue-sdk-0.10.1-elN-linux-amd64.zip` from this repo's "sdk"
@@ -42,9 +43,7 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   v0.10.1; the Linux install steps run (bundle unpacks with exec bits, container command, Play.sh, .desktop); the
   changed sources compile for Linux (clang) and their Windows branches against stub headers; the title-text scan finds
   and rewrites text on a write-protected page; workflow YAML parses; the sed name lookups read the real files.
-  **Not checked:** that tbc-build is public on ghcr.io (Bourne's players pull it, so it should be; the workflow
-  explains if not), an actual Linux SDK build and game build. **Test:** a by-hand workflow run, then a Linux (or WSL2)
-  install from the disc image.
+  **Done (user, 22:13).**
 - **B quits / "B Quit" hint in every language (1 Dec 20:20, built and tested by the user):** the hint and B-quit only
   worked in English: menu_quit.cpp knew the main menu and loading screen by English's action addresses, and every
   language's text files move the objects. --menu_trace in all five (logs 089-095): the same action sequence, other
@@ -62,15 +61,14 @@ copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and
   BOTS_GFX_NO_TILES=1, BOTS_GFX_TILE_LOG=1) is in native-plugin/patches; move it to patches-off before committing.
   Note: the menu model is drawn into a 1024x1024 target in two tiles (704 + 320: 1C071000 into 1C05B000), so
   BOTS_GFX_NO_TILES=1 hides its right part in any language.
-- **"Press OPTIONS to start" in all five languages (1 Dec 19:40, written to the PC, not built):** src/pad_prompts.cpp.
+- **"Press OPTIONS to start" in all five languages (1 Dec 19:40; done, user 22:13):** src/pad_prompts.cpp.
   The title text is string 38C50007 in each Games/<lang>/0000000100000001.loc: eng "Press the START button" (22), fre
   "Appuyez sur touche START" (24), ger "START-Taste drücken" (19), ita "Premi Pulsante START" (20), spa "Pulsar el
   Botón START" (21). PlayStation text: "Press OPTIONS to start", "Appuyez sur OPTIONS", "OPTIONS drücken", "Premi
   tasto OPTIONS", "Pulsar Botón OPTIONS", padded with spaces on both sides to the original's length (the table can't
   grow). Texts are char16_t now (ü / ó); one guest-memory scan looks for all five; scanning stops once any is
   found (only the game's language is loaded). Checked in the cloud: compiles (stub headers), each original matches its
-  .loc once, lengths equal. **Test:** PlayStation prompts, game language French / German / Italian / Spanish (launcher
-  Audio tab), title screen shows the new text centred; Xbox pad switches it back.
+  .loc once, lengths equal.
 - **Area 4 (1 Dec 19:25; built and tested by the user 19:28: "game works"; committed and pushed 1 Dec):** 007's native 0115-0117 and 0119-0121 and 007's SDK 0032 as **SDK
   0022-native-device-extensions** (VK_KHR_push_descriptor, extended dynamic state 1/2/3, pipeline libraries enabled
   when offered; comments renumbered, code unchanged). 0115 push descriptors for the pixel shader's textures (on;

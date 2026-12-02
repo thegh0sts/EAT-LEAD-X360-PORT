@@ -1,0 +1,55 @@
+# Tile resolve diagnostic (1 Dec): in French, German, Italian and Spanish the main menu's character model is missing
+# (fine in levels and in English). Other languages load text files of other sizes, so every guest allocation moves;
+# the cyan cinematic (0127) was the tile rule taking a copy that only happened to land inside another texture.
+# BOTS_GFX_NO_TILES=1 turns the tile rule off (each resolve is its own texture; the two-tile 3D scene then shows only
+# its left 704 px, so look at the menu only), BOTS_GFX_TILE_LOG=1 logs each distinct copy taken as a tile:
+# "tile resolve <address> fmt <n> <w>x<h> copy <x1>x<y1> -> into <base> <w>x<h> at host <x>,<y>".
+diff --git a/src/gfx/vk/renderer.cpp b/src/gfx/vk/renderer.cpp
+index 1f5ec05..652664a 100644
+--- a/src/gfx/vk/renderer.cpp
++++ b/src/gfx/vk/renderer.cpp
+@@ -6,6 +6,9 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
++#include <mutex>
++#include <tuple>
++#include <set>
+ #include <cstring>
+ 
+ #include <xxhash.h>
+@@ -1595,6 +1598,17 @@ uint32_t Renderer::TiledResolveBase(uint32_t address, uint32_t format, uint32_t
+   offset = {0, 0};
+   if (base_width) *base_width = width;
+   if (base_height) *base_height = height;
++  // Eat Lead (0128, diagnostic): BOTS_GFX_NO_TILES=1 turns the tile rule off (every resolve is its own texture; Eat
++  // Lead's two-tile scene then shows only its left 704 px), BOTS_GFX_TILE_LOG=1 logs each distinct copy taken as a tile.
++  static const bool no_tiles = [] {
++    const char* v = std::getenv("BOTS_GFX_NO_TILES");
++    return v && *v == '1';
++  }();
++  static const bool tile_log = [] {
++    const char* v = std::getenv("BOTS_GFX_TILE_LOG");
++    return v && *v == '1';
++  }();
++  if (no_tiles) return address;
+   const rg::FormatInfo* info = rg::FormatInfo::Get(format & 0x3F);
+   if (!info || !width || !height) return address;
+   const uint32_t bytes = info->bytes_per_block();
+@@ -1626,6 +1640,16 @@ uint32_t Renderer::TiledResolveBase(uint32_t address, uint32_t format, uint32_t
+     if (base_width) *base_width = key_width;
+     if (base_height) *base_height = key_height;
+   }
++  if (tile_log && best != address) {
++    static std::mutex log_mutex;
++    static std::set<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>> logged;
++    std::lock_guard<std::mutex> lock(log_mutex);
++    if (logged.size() < 4096 && logged.insert({address, best, format, copy_x1, copy_y1}).second) {
++      REXLOG_INFO("gfx native: tile resolve {:08X} fmt {} {}x{} copy {}x{} -> into {:08X} {}x{} at host {},{}",
++                  address, format & 0x3F, width, height, copy_x1, copy_y1, best, base_width ? *base_width : 0,
++                  base_height ? *base_height : 0, offset.x, offset.y);
++    }
++  }
+   return best;
+ }
+ 
