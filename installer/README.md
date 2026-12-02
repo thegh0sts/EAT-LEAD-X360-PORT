@@ -43,6 +43,26 @@ build_installer.bat
 It gathers the project files into `payload\`, zips the SDK into it, installs PyInstaller and writes
 `dist\EatLead.exe`. Change `SDK_BUNDLE` in the script when the SDK or the renderer patches change.
 
+### On GitHub
+
+`.github/workflows/launcher.yml` builds the same exe on GitHub's Windows machines. Pushing a version tag
+(`git tag v0.2.1`, `git push origin v0.2.1`) builds it from the tagged commit and makes a **draft** release for the
+tag, with the exe attached and `docs/release-<version>.md` as the notes (if it exists); `.github/workflows/linux.yml`
+adds `EatLead-linux-x86_64` to the same draft. Publish the draft when it looks right
+(`gh release edit v0.2.1 --draft=false --latest`). The tag must match `VERSION` in `eatlead_launcher.py`, or the
+build stops. **Actions > Launcher > Run workflow** builds it from any branch without a release (the exe is a
+download on the run's page).
+
+GitHub doesn't build the Windows SDK: the bundle named by `SDK_BUNDLE` is downloaded from the **`sdk`** release (a
+pre-release, so the launcher's update check never offers it; the Linux workflow keeps its bundle there too). Upload
+each new Windows bundle there once, from the PC that built it with `..\tools\build_native.bat`:
+
+```
+cd installer
+build_installer.bat
+gh release upload sdk payload\sdk\<SDK_BUNDLE name>.zip
+```
+
 To run without packaging: `python eatlead_launcher.py` (after `build_installer.bat` once, so `payload\` exists).
 
 ## Files

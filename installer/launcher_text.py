@@ -1716,6 +1716,61 @@ TEXT = {
         'Depuis eatlead.toml : {names}',
         'De eatlead.toml: {names}',
         'Da eatlead.toml: {names}'),
+    "eatlead.exe isn't the game this install built: it's {found}, the install is {expected}. It may have been copied from another install. Reinstall to rebuild it.": (
+        'eatlead.exe ist nicht das Spiel, das diese Installation erstellt hat: Es ist {found}, die Installation ist {expected}. Es wurde vielleicht aus einer anderen Installation kopiert. Installiere neu, um es neu zu erstellen.',
+        "eatlead.exe n'est pas le jeu compilé par cette installation : c'est {found}, l'installation est {expected}. Il a peut-être été copié depuis une autre installation. Réinstallez pour le recompiler.",
+        'eatlead.exe no es el juego que compiló esta instalación: es {found} y la instalación es {expected}. Puede que se haya copiado de otra instalación. Reinstala para volver a compilarlo.',
+        "eatlead.exe non è il gioco compilato da questa installazione: è {found}, l'installazione è {expected}. Potrebbe essere stato copiato da un'altra installazione. Reinstalla per ricompilarlo."),
+    'an older build': (
+        'ein älterer Build',
+        'une version plus ancienne',
+        'una versión anterior',
+        'una versione precedente'),
+    "Use the launcher's settings": (
+        'Einstellungen des Launchers verwenden',
+        'Utiliser les réglages du lanceur',
+        'Usar los ajustes del lanzador',
+        'Usa le impostazioni del launcher'),
+    "Set in eatlead.toml, which the game uses: {values}. Click this setting to use the launcher's value again.": (
+        'In eatlead.toml gesetzt, das Spiel verwendet: {values}. Klicke auf diese Einstellung, um wieder den Wert des Launchers zu verwenden.',
+        'Défini dans eatlead.toml, que le jeu utilise : {values}. Cliquez sur ce réglage pour utiliser à nouveau la valeur du lanceur.',
+        'Definido en eatlead.toml, que es lo que usa el juego: {values}. Haz clic en este ajuste para volver a usar el valor del lanzador.',
+        'Impostato in eatlead.toml, che il gioco usa: {values}. Fai clic su questa impostazione per usare di nuovo il valore del launcher.'),
+    "eatlead.exe isn't the game this install built, so settings and fixes may not match.\n\nPlay anyway? (Reinstall now to rebuild it.)": (
+        'eatlead.exe ist nicht das Spiel, das diese Installation erstellt hat, daher passen Einstellungen und Korrekturen eventuell nicht.\n\nTrotzdem spielen? (Jetzt neu installieren, um es neu zu erstellen.)',
+        "eatlead.exe n'est pas le jeu compilé par cette installation, les réglages et correctifs peuvent donc ne pas correspondre.\n\nJouer quand même ? (Réinstallez maintenant pour le recompiler.)",
+        'eatlead.exe no es el juego que compiló esta instalación, así que los ajustes y correcciones pueden no coincidir.\n\n¿Jugar de todos modos? (Reinstala ahora para volver a compilarlo.)',
+        'eatlead.exe non è il gioco compilato da questa installazione, quindi impostazioni e correzioni potrebbero non corrispondere.\n\nGiocare comunque? (Reinstalla ora per ricompilarlo.)'),
+    'This location is inside another install or build folder:\n{outer}\n\nThe game would be built in a folder deep inside it, easy to mix up with the one already there. Install into a new, empty folder instead, for example {folder}.\n\nInstall here anyway?': (
+        'Dieser Ort liegt in einem anderen Installations- oder Build-Ordner:\n{outer}\n\nDas Spiel würde in einem Ordner tief darin erstellt und leicht mit dem schon vorhandenen verwechselt. Installiere stattdessen in einen neuen, leeren Ordner, zum Beispiel {folder}.\n\nTrotzdem hier installieren?',
+        "Cet emplacement se trouve dans un autre dossier d'installation ou de compilation :\n{outer}\n\nLe jeu serait compilé dans un dossier très profond à l'intérieur, facile à confondre avec celui déjà présent. Installez plutôt dans un nouveau dossier vide, par exemple {folder}.\n\nInstaller ici quand même ?",
+        'Esta ubicación está dentro de otra carpeta de instalación o de compilación:\n{outer}\n\nEl juego se compilaría en una carpeta muy dentro de ella, fácil de confundir con la que ya hay. Instala en una carpeta nueva y vacía, por ejemplo {folder}.\n\n¿Instalar aquí de todos modos?',
+        "Questa posizione è dentro un'altra cartella di installazione o di compilazione:\n{outer}\n\nIl gioco verrebbe compilato in una cartella molto annidata al suo interno, facile da confondere con quella già presente. Installa invece in una cartella nuova e vuota, ad esempio {folder}.\n\nInstallare qui comunque?"),
+    "This location's path is long ({length} characters). The build makes folders deep inside it, and paths that long can make it fail. A shorter location is safer, for example {folder}.\n\nInstall here anyway?": (
+        'Der Pfad dieses Orts ist lang ({length} Zeichen). Der Build legt tief darin Ordner an, und so lange Pfade können ihn scheitern lassen. Ein kürzerer Ort ist sicherer, zum Beispiel {folder}.\n\nTrotzdem hier installieren?',
+        "Le chemin de cet emplacement est long ({length} caractères). La compilation crée des dossiers très profonds à l'intérieur, et des chemins aussi longs peuvent la faire échouer. Un emplacement plus court est plus sûr, par exemple {folder}.\n\nInstaller ici quand même ?",
+        'La ruta de esta ubicación es larga ({length} caracteres). La compilación crea carpetas muy dentro de ella, y rutas tan largas pueden hacer que falle. Una ubicación más corta es más segura, por ejemplo {folder}.\n\n¿Instalar aquí de todos modos?',
+        'Il percorso di questa posizione è lungo ({length} caratteri). La compilazione crea cartelle molto annidate al suo interno e percorsi così lunghi possono farla fallire. Una posizione più corta è più sicura, ad esempio {folder}.\n\nInstallare qui comunque?'),
+    'Game settings file (eatlead.toml)': (
+        'Einstellungsdatei des Spiels (eatlead.toml)',
+        'Fichier de réglages du jeu (eatlead.toml)',
+        'Archivo de ajustes del juego (eatlead.toml)',
+        'File delle impostazioni del gioco (eatlead.toml)'),
+    "A setting changed in eatlead.toml or in the game's debug menu is kept until you change it here; the setting shows a note while it is. This puts all of the launcher's settings back into it at the next Play.": (
+        'Eine in eatlead.toml oder im Debug-Menü des Spiels geänderte Einstellung bleibt erhalten, bis du sie hier änderst; solange zeigt die Einstellung einen Hinweis. Dies schreibt beim nächsten Spielen wieder alle Einstellungen des Launchers hinein.',
+        "Un réglage modifié dans eatlead.toml ou dans le menu de débogage du jeu est conservé jusqu'à ce que vous le changiez ici ; le réglage affiche alors une note. Ceci y remet tous les réglages du lanceur au prochain lancement.",
+        'Un ajuste cambiado en eatlead.toml o en el menú de depuración del juego se mantiene hasta que lo cambies aquí; mientras tanto, el ajuste muestra una nota. Esto vuelve a poner todos los ajustes del lanzador en él la próxima vez que juegues.',
+        "Un'impostazione modificata in eatlead.toml o nel menu di debug del gioco resta finché non la cambi qui; nel frattempo l'impostazione mostra una nota. Questo vi rimette tutte le impostazioni del launcher alla prossima partita."),
+    "At the next Play, all of the launcher's settings go into eatlead.toml, replacing settings changed there or in the game's debug menu.": (
+        'Beim nächsten Spielen kommen alle Einstellungen des Launchers in eatlead.toml und ersetzen dort oder im Debug-Menü des Spiels geänderte Einstellungen.',
+        'Au prochain lancement, tous les réglages du lanceur iront dans eatlead.toml, remplaçant ceux modifiés là ou dans le menu de débogage du jeu.',
+        'La próxima vez que juegues, todos los ajustes del lanzador irán a eatlead.toml y sustituirán los cambiados allí o en el menú de depuración del juego.',
+        'Alla prossima partita tutte le impostazioni del launcher andranno in eatlead.toml, sostituendo quelle modificate lì o nel menu di debug del gioco.'),
+    "{count} at the game's defaults (left out of eatlead.toml).": (
+        '{count} auf den Standardwerten des Spiels (nicht in eatlead.toml).',
+        '{count} aux valeurs par défaut du jeu (absents de eatlead.toml).',
+        '{count} con los valores predeterminados del juego (no están en eatlead.toml).',
+        '{count} ai valori predefiniti del gioco (assenti da eatlead.toml).'),
     'This folder has no default.xex. Choose the folder you extracted the game disc into (it has default.xex and Games), or your .iso file.': (
         'Dieser Ordner enthält keine default.xex. Wähle den Ordner, in den du die Spiel-Disc entpackt hast (er enthält default.xex und Games), oder deine .iso-Datei.',
         'Ce dossier ne contient pas de default.xex. Choisissez le dossier dans lequel vous avez extrait le disque du jeu (il contient default.xex et Games), ou votre fichier .iso.',

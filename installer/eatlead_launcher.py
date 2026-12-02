@@ -10,6 +10,7 @@ Adapted from the Bourne Conspiracy port's launcher (thegh0sts/bourne-conspiracy-
 """
 
 import json
+import mmap
 import os
 import re
 import subprocess
@@ -479,23 +480,105 @@ def repair_toml_line(line: str):
     return f"{line_match.group(1)} = {toml_literal(text[1:end])}" + (" " + text[end + 1:].strip() if text[end + 1:].strip() else "")
 
 
-def sync_game_toml(path: Path, wanted: dict, state: dict):
+# The release eatlead.exe was built as: src/version_log.cpp keeps "EATLEAD_EXE_VERSION=<release>" in the exe (from
+# 0.2.1). Used to warn when eatlead.exe isn't the build this install made (from Bourne 0.3.10, GitHub issue 24 there:
+# an old exe copied from another install into the folder the new launcher started).
+EXE_VERSION_MARKER = b"EATLEAD_EXE_VERSION="
+FIRST_MARKED_VERSION = "0.2.1"
+
+
+def exe_version(exe: Path):
+    """The release in eatlead.exe's version marker, or None (no marker: built before 0.2.1, or unreadable)."""
+    try:
+        with open(exe, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            at = m.find(EXE_VERSION_MARKER)
+            if at < 0:
+                return None
+            start = at + len(EXE_VERSION_MARKER)
+            end = m.find(b"\0", start, start + 32)
+            text = m[start:end if end > 0 else start + 32].decode("ascii", "replace")
+            return text if text and all(c.isalnum() or c in ".-" for c in text) else None
+    except (OSError, ValueError):
+        return None
+
+
+def exe_mismatch(info):
+    """(found, expected) when eatlead.exe isn't the build this install recorded: its marker names another release,
+    or it has none though the install was built with a launcher whose builds have one. None when it matches or can't
+    be told."""
+    expected = built_version(info)
+    exe = Path((info or {}).get("exe", ""))
+    if not exe.is_file():
+        return None
+    found = exe_version(exe)
+    if found is None:  # no marker: only a mismatch if this install's build should have one
+        return (None, expected) if version_key(expected) >= version_key(FIRST_MARKED_VERSION) else None
+    return None if version_key(found)[:3] == version_key(expected)[:3] else (found, expected)
+
+
+# Which runtime settings (eatlead.toml) each launcher setting sets: a launcher setting touched since the last Play
+# (TOUCHED) has its runtime settings written at Play, even if it was set back to the same value (clicking a setting
+# is the way to make the game use it again after the debug menu changed it), and a runtime setting kept from
+# eatlead.toml is shown under the launcher setting it belongs to. (From Bourne 0.3.10.)
+_DISPLAY_CVARS = ("fullscreen", "resolution", "video_mode_width", "video_mode_height", "window_width", "window_height")
+LAUNCHER_CVARS = {
+    "fullscreen": _DISPLAY_CVARS,
+    "resolution": _DISPLAY_CVARS,
+    "fps": ("frame_rate",),
+    "fps_counter": ("show_fps", "show_fps_detail"),
+    "hide_achievements": ("achievement_popups",),
+    "brightness": ("brightness",),
+    "language": ("user_language",),
+    "audio_buffer": ("audio_maxqframes",),
+    "deadzone": ("left_stick_deadzone_percentage", "right_stick_deadzone_percentage"),
+    "vibration_strength": ("vibration", "vibration_strength"),
+    "pad_prompts": ("pad_prompts",),
+}
+# Launcher settings touched since the last Play (module level: kept when the window is drawn again in another
+# language), and whether "Use the launcher's settings" asked for all of them to be written at the next Play.
+TOUCHED = set()
+FORCE_ALL = {"on": False}
+
+
+def touched_cvars(keys) -> set:
+    return {name for key in keys for name in LAUNCHER_CVARS.get(key, ())}
+
+
+# Runtime settings set together by one launcher setting: a change to any of them counts as a change to all (so
+# switching the FPS counter from Detailed to FPS also writes show_fps, which a debug-menu save may have left out).
+CVAR_GROUPS = [
+    ("show_fps", "show_fps_detail"),
+    ("left_stick_deadzone_percentage", "right_stick_deadzone_percentage"),
+    ("vibration", "vibration_strength"),
+    _DISPLAY_CVARS,
+]
+
+
+def sync_game_toml(path: Path, wanted: dict, state: dict, force=(), write=True):
     """Put the launcher's settings into eatlead.toml, the runtime's settings file next to eatlead.exe, which it
     reads at start. The most recent change wins:
-    - a setting changed in eatlead.toml since the last sync (by hand) is kept, and stays kept at later syncs,
-      until the launcher's own setting for it is changed;
-    - a setting changed in the launcher since the last sync is written;
-    - a setting missing from the file is written.
-    Everything else in the file is kept as it is.
+    - a setting changed in eatlead.toml since the last sync (by hand, or from the debug menu) is kept, and stays
+      kept at later syncs, until the launcher's own setting for it is changed;
+    - a setting changed in the launcher since the last sync is written, with the others in its CVAR_GROUPS group,
+      and so are the settings in `force` (touched in the launcher, or all with "Use the launcher's settings");
+    - a setting missing from the file is written if the launcher's setting changed since the last sync, or the
+      file is new; otherwise it was removed from the file since the last sync, and stays out (the debug menu's
+      save leaves out settings at their defaults, so a setting changed back to its default there is missing:
+      re-adding it would undo that change).
+    Everything else in the file is kept as it is. (From Bourne 0.3.8 and 0.3.10.)
 
     `state` (settings key "toml_written") is the last sync's {"launcher": what the launcher wanted, "file": what
-    the file then held}, as TOML literals. Returns (new state, kept): `kept` names the settings whose value in
-    eatlead.toml isn't the launcher's."""
+    the file then held}, as TOML literals (a setting left out of the file has no "file" entry). Returns (new state,
+    kept, defaulted): `kept` names the settings whose value in eatlead.toml isn't the launcher's, `defaulted` the ones
+    left out of it (the game's default; mostly settings at their default anyway, as the debug menu leaves out every
+    one: the launcher shows only how many). With write=False the file isn't changed (what Play would do, for the
+    settings tabs' notes)."""
     last_launcher, last_file = (state or {}).get("launcher", {}), (state or {}).get("file", {})
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
+        existed = True
     except FileNotFoundError:
-        lines = []
+        lines, existed = [], False
     table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
     for i in range(len(lines)):  # tables too: one bad line anywhere fails the whole file
         fixed = repair_toml_line(lines[i])
@@ -506,10 +589,19 @@ def sync_game_toml(path: Path, wanted: dict, state: dict):
         m = _TOML_LINE.match(lines[i])
         if m and not lines[i].lstrip().startswith("#"):
             found[m.group(1)] = (i, _toml_value(m.group(2)))
-    new_launcher, new_file, kept, added = {}, {}, [], []
+    new_launcher, new_file, kept, added, defaulted = {}, {}, [], [], []
+    changed = {name for name, value in wanted.items()
+               if name not in last_launcher or toml_literal(value) != last_launcher[name]} | set(force)
+    for group in CVAR_GROUPS:
+        if changed & set(group):
+            changed |= set(group)
     for name, value in wanted.items():
         want = toml_literal(value)
         new_launcher[name] = want
+        launcher_changed = name in changed
+        if name not in found and existed and not launcher_changed:
+            defaulted.append(name)  # removed from eatlead.toml since the last sync (at its default in the debug menu)
+            continue
         if name not in found or found[name][1] is None:
             if name in found:
                 lines[found[name][0]] = f"{name} = {want}"
@@ -519,7 +611,6 @@ def sync_game_toml(path: Path, wanted: dict, state: dict):
             continue
         index, current = found[name]
         have = toml_literal(current)
-        launcher_changed = name not in last_launcher or want != last_launcher[name]
         if launcher_changed or have == want:
             if have != want:
                 lines[index] = f"{name} = {want}"
@@ -533,8 +624,9 @@ def sync_game_toml(path: Path, wanted: dict, state: dict):
             head = ["# Runtime settings. The launcher writes its own settings here; a setting changed here is kept",
                     "# until it's changed again in the launcher."]
         lines = head + added + lines[table:]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return {"launcher": new_launcher, "file": new_file}, kept
+    if write:
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"launcher": new_launcher, "file": new_file}, kept, defaulted
 
 
 def game_env(s):
@@ -836,6 +928,8 @@ class SettingsView(tk.Frame):
         self.s = dict(settings) if settings else load_settings()
         self.on_language = on_language
         self.vars, self.combos, self.combo_values, self.combo_labels = {}, {}, {}, {}
+        self.name_cells = {}  # each setting's name cell, for the "set in eatlead.toml" notes under it
+        self.override_labels = {}
         # The window has a fixed size, so each tab scrolls when its settings don't fit. The wheel scrolls the tab
         # that's showing, wherever the pointer is in it.
         self.scrollers = {}
@@ -863,18 +957,20 @@ class SettingsView(tk.Frame):
                      fg=DIM, bg=BG).pack(anchor="e", padx=28)
         self.update_line = tk.Frame(self, bg=BG)
         self.update_line.pack(fill="x", padx=28)
-        if version_key(built_version(info)) < version_key(GAME_VERSION):
-            box = tk.Frame(self, bg=ACCENT)
-            box.pack(fill="x", padx=28, pady=(6, 2))
-            tk.Label(box, text=tr("Your game was built with {built}; this launcher is {version}. Reinstall to rebuild "
-                                  "the game with this version's changes.", built=built_version(info), version=VERSION),
-                     font=("Segoe UI", 10, "bold"), fg=ON_ACCENT, bg=ACCENT, wraplength=700, justify="left"
-                     ).pack(side="left", padx=10, pady=8)
-            tk.Button(box, text=tr("Reinstall now"), command=on_reinstall, font=("Segoe UI", 10, "bold"),
-                      bd=0, padx=10, pady=4).pack(side="right", padx=10)
-            self.needs_rebuild = True
-        else:
-            self.needs_rebuild = False
+        self.needs_rebuild = version_key(built_version(info)) < version_key(GAME_VERSION)
+        if self.needs_rebuild:
+            self._banner(tr("Your game was built with {built}; this launcher is {version}. Reinstall to rebuild the "
+                            "game with this version's changes.", built=built_version(info), version=VERSION),
+                         tr("Reinstall now"), on_reinstall)
+        # eatlead.exe isn't the build this install made, e.g. copied in from an older install (Bourne's GitHub
+        # issue 24).
+        self.exe_mismatch = None if self.needs_rebuild else exe_mismatch(info)
+        if self.exe_mismatch:
+            found, expected = self.exe_mismatch
+            self._banner(tr("eatlead.exe isn't the game this install built: it's {found}, the install is {expected}. "
+                            "It may have been copied from another install. Reinstall to rebuild it.",
+                            found=found or tr("an older build"), expected=expected),
+                         tr("Reinstall now"), on_reinstall)
         self._update_shown = False
         self.check_updates(manual=False)
         self.check_achievements()
@@ -907,6 +1003,11 @@ class SettingsView(tk.Frame):
         self._toggle(box, 4, "detailed_logs", "Detailed logs")
         note(box, 5, "The renderer's status lines every 10 seconds instead of every minute. Turn on when a developer "
                      "asks for logs. Each start begins a new log; the one before is kept as game.previous.log.")
+        setting_name(box, 6, "Game settings file (eatlead.toml)")
+        note(box, 7, "A setting changed in eatlead.toml or in the game's debug menu is kept until you change it here; "
+                     "the setting shows a note while it is. This puts all of the launcher's settings back into it at "
+                     "the next Play.")
+        self._button_stack(box, 6, [(tr("Use the launcher's settings"), self.use_launcher_settings)])
 
         box = self._page("Display")
         self._toggle(box, 0, "fullscreen", "Fullscreen")
@@ -1016,7 +1117,74 @@ class SettingsView(tk.Frame):
         tk.Label(self, textvariable=self.status, font=("Segoe UI", 9), fg=DIM, bg=BG, wraplength=700,
                  justify="left").pack(side="bottom", anchor="w", padx=28)
         body.pack(fill="both", expand=True, padx=28, pady=(14, 4))
+        # A launcher setting clicked is written at the next Play, even if set back to the same value (TOUCHED). Added
+        # after the window is built, so only the player's own changes (and what they cause) count. The notes are
+        # redrawn when the launcher comes back to the front (the game's debug menu may have saved meanwhile).
+        for key, var in self.vars.items():
+            if key in LAUNCHER_CVARS:
+                var.trace_add("write", lambda *_, k=key: self._touched(k))
+        self._override_pending = False
+        self.refresh_overrides()
+        top = self.winfo_toplevel()
+        top.bind("<FocusIn>", lambda e: self.refresh_overrides() if e.widget is top else None, add="+")
         self.saved = saved if saved is not None else self._snapshot()
+
+    def _banner(self, text, button=None, cmd=None):
+        """A red box under the header for something the player should fix (rebuild, the wrong eatlead.exe)."""
+        box = tk.Frame(self, bg=ACCENT)
+        box.pack(fill="x", padx=28, pady=(6, 2))
+        tk.Label(box, text=text, font=("Segoe UI", 10, "bold"), fg=ON_ACCENT, bg=ACCENT, wraplength=700,
+                 justify="left").pack(side="left", padx=10, pady=8)
+        if button:
+            tk.Button(box, text=button, command=cmd, font=("Segoe UI", 10, "bold"), bd=0, padx=10, pady=4
+                      ).pack(side="right", padx=10)
+
+    def _touched(self, key):
+        TOUCHED.add(key)
+        if not self._override_pending:  # once per burst of changes (one click can set several settings)
+            self._override_pending = True
+            self.after_idle(self.refresh_overrides)
+
+    def _toml_preview(self):
+        """What Play would do to eatlead.toml now: (kept names, the file's values)."""
+        s = dict(self.collect())
+        screen = (self.winfo_screenwidth(), self.winfo_screenheight())
+        wanted = game_cvars(s, screen)
+        force = set(wanted) if FORCE_ALL["on"] else touched_cvars(TOUCHED)
+        state, kept, _ = sync_game_toml(Path(self.info["exe"]).parent / "eatlead.toml", wanted,
+                                        s.get("toml_written") or {}, force, write=False)
+        return kept, state["file"]
+
+    def refresh_overrides(self):
+        """Under each launcher setting that eatlead.toml overrides (a value kept from there), a note with the value
+        the game will use (Bourne's GitHub issue 24: Frame rate showed 30 but the toml's frame_rate = 60 was used)."""
+        self._override_pending = False
+        if not self.winfo_exists():  # redrawn in another language since this was scheduled
+            return
+        try:
+            kept, values = self._toml_preview()
+        except (OSError, KeyError, ValueError):
+            kept, values = [], {}
+        for key, cell in self.name_cells.items():
+            names = [n for n in LAUNCHER_CVARS.get(key, ()) if n in kept]
+            label = self.override_labels.get(key)
+            if not names:
+                if label:
+                    label.pack_forget()
+                continue
+            text = tr("Set in eatlead.toml, which the game uses: {values}. Click this setting to use the launcher's "
+                      "value again.", values=", ".join(f"{n} = {values.get(n, '?')}" for n in names))
+            if label is None:
+                label = self.override_labels[key] = wrapping(tk.Label(cell, font=("Segoe UI", 8, "bold"), fg=ACCENT,
+                                                                      bg=PANEL))
+            label.configure(text=text)
+            label.pack(fill="x", pady=(1, 0))
+
+    def use_launcher_settings(self):
+        FORCE_ALL["on"] = True
+        self.refresh_overrides()
+        self.status.set(tr("At the next Play, all of the launcher's settings go into eatlead.toml, replacing settings "
+                           "changed there or in the game's debug menu."))
 
     # widgets ------------------------------------------------------------
     def _page(self, title, scroll=True):
@@ -1115,7 +1283,7 @@ class SettingsView(tk.Frame):
         """An on/off setting: its name on the left, an Enabled | Disabled button group on the right. invert: the
         setting is stored the other way round (hide_achievements under "Achievement pop-ups")."""
         v = self.vars[key] = tk.BooleanVar(value=bool(self.s[key]))
-        setting_name(box, row, text)
+        self.name_cells[key] = setting_name(box, row, text)
         button_group(box, PANEL, [tr("Enabled"), tr("Disabled")], lambda: 0 if bool(v.get()) != invert else 1,
                      lambda i: v.set((i == 0) != invert), v).grid(row=row, column=1, sticky="ew", pady=2)
 
@@ -1125,7 +1293,7 @@ class SettingsView(tk.Frame):
         values = list(values)
         v = self.vars[key] = tk.StringVar(value=self.s[key] if self.s[key] in values else DEFAULTS[key])
         labels = CHOICE_LABELS.get(key, {})
-        cell = setting_name(box, row, text)
+        cell = self.name_cells[key] = setting_name(box, row, text)
         group = button_group(box, PANEL, [tr_label(labels.get(x, x)) for x in values],
                              lambda: values.index(v.get()) if v.get() in values else -1,
                              lambda i: v.set(values[i]), v)
@@ -1136,7 +1304,7 @@ class SettingsView(tk.Frame):
         """A settings row with a drop-down (lists too long for buttons), styled and sized like the button groups."""
         values = list(values)
         v = self.vars[key] = tk.StringVar(value=self.s[key] if self.s[key] in values else DEFAULTS[key])
-        cell = setting_name(box, row, text)
+        cell = self.name_cells[key] = setting_name(box, row, text)
         combo = dropdown(box, PANEL, [tr_label(x) for x in values],
                          lambda: values.index(v.get()) if v.get() in values else 0,
                          lambda i: v.set(values[i]))
@@ -1147,7 +1315,7 @@ class SettingsView(tk.Frame):
     def _slider(self, box, row, key, text, lo, hi, step):
         """A settings row with a slider as wide as the control column."""
         v = self.vars[key] = tk.IntVar(value=int(self.s[key]))
-        setting_name(box, row, text)
+        self.name_cells[key] = setting_name(box, row, text)
         tk.Scale(box, variable=v, from_=lo, to=hi, resolution=step, orient="horizontal", length=120,
                  bg=PANEL, fg=FG, troughcolor=FIELD_BG, highlightthickness=0, bd=0, activebackground=ACCENT
                  ).grid(row=row, column=1, sticky="ew")
@@ -1482,6 +1650,10 @@ class SettingsView(tk.Frame):
                                "in it, and its new settings may not work.\n\nPlay anyway? (Reinstall now to rebuild "
                                "it.)", version=VERSION)):
             return
+        if self.exe_mismatch and not messagebox.askyesno(
+                tr("Play"), tr("eatlead.exe isn't the game this install built, so settings and fixes may not "
+                               "match.\n\nPlay anyway? (Reinstall now to rebuild it.)")):
+            return
         s = self.collect()
         save_settings(s)
         self.saved = self._snapshot()
@@ -1493,15 +1665,20 @@ class SettingsView(tk.Frame):
         log = logs_dir(self.info) / "game.log"
         rotate_game_log(log)
         screen = (self.winfo_screenwidth(), self.winfo_screenheight())
+        wanted = game_cvars(s, screen)
+        force = set(wanted) if FORCE_ALL["on"] else touched_cvars(TOUCHED)
         try:
-            s["toml_written"], kept = sync_game_toml(exe.parent / "eatlead.toml", game_cvars(s, screen),
-                                                     s.get("toml_written") or {})
+            s["toml_written"], kept, defaulted = sync_game_toml(exe.parent / "eatlead.toml", wanted,
+                                                                s.get("toml_written") or {}, force)
         except OSError as e:
             messagebox.showerror(tr("Play"), tr("Couldn't write the game's settings file, eatlead.toml ({error}). Is "
                                                 "the game already running?", error=e))
             return
+        TOUCHED.clear()
+        FORCE_ALL["on"] = False
         save_settings(s)
         self.saved = self._snapshot()
+        self.refresh_overrides()
         args = [str(exe), "--game_data_root", str(game)] + game_args(s, screen) + ["--log_file", str(log)]
         try:
             # The working folder is the exe's: the renderer finds its images there (hints\, prompts\).
@@ -1510,7 +1687,9 @@ class SettingsView(tk.Frame):
             messagebox.showerror(tr("Play"), tr("Couldn't start the game: {error}", error=e))
             return
         self.status.set(tr("Game started.") + (" " + tr("From eatlead.toml: {names}", names=", ".join(kept))
-                                                if kept else ""))
+                                                if kept else "")
+                        + (" " + tr("{count} at the game's defaults (left out of eatlead.toml).", count=len(defaulted))
+                           if defaulted else ""))
         if s["close_on_play"]:
             self.after(800, self.winfo_toplevel().destroy)
 
