@@ -30,9 +30,9 @@ from launcher_text import tr, tr_label
 from eatlead_installer import (ACCENT, APP_NAME, BG, DIM, EXE_NAME, FG, IS_WINDOWS, LAUNCHER_HOME, InstallView,
                                data_home, desktop_dir, install_info_path, make_root, open_path, start_game)
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 # The last launcher version that changed the game itself: installs built before it are asked to rebuild.
-GAME_VERSION = "0.2.0"
+GAME_VERSION = "0.2.1"
 RELEASES_API = "https://api.github.com/repos/thegh0sts/EAT-LEAD-X360-PORT/releases/latest"
 RELEASES_URL = "https://github.com/thegh0sts/EAT-LEAD-X360-PORT/releases/latest"
 SETTINGS_PATH = LAUNCHER_HOME / "settings.json"
