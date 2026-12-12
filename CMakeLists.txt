@@ -25,6 +25,8 @@ set(EATLEAD_SOURCES
     src/menu_quit.cpp
     src/pad_prompts.cpp
     src/vibration.cpp
+    src/fov.cpp
+    src/audio_options.cpp
 )
 
 if(WIN32)

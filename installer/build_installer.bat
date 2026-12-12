@@ -18,7 +18,7 @@ set "SDK_FOLDER=%~1"
 if "%SDK_FOLDER%"=="" if exist "C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64\lib\cmake\rexglue" set "SDK_FOLDER=C:\rexglue-src-eatlead\rexglue-sdk\out\install\win-amd64"
 rem Name of the bundled SDK: bump the suffix whenever the SDK or the native renderer's patches change,
 rem so existing installs replace their SDK on the next install.
-set "SDK_BUNDLE=rexglue-sdk-0.10.1-el7-win-amd64.zip"
+set "SDK_BUNDLE=rexglue-sdk-0.10.1-el8-win-amd64.zip"
 
 if not defined SDK_ZIP if not exist "%SDK_FOLDER%\bin\rexgpu-native*.dll" if not exist "%SDK_FOLDER%\lib\rexgpu-native*.dll" (
   echo Note: no rexgpu-native DLL found in "%SDK_FOLDER%". Eat Lead needs the native renderer:
@@ -69,7 +69,7 @@ echo Installing PyInstaller (first time only) ...
 python -m pip install --upgrade pyinstaller || goto :fail
 
 echo Building the installer ...
-python -m PyInstaller --noconfirm --onefile --windowed --name EatLead --icon icon.ico --add-data "payload;payload" --add-data "icon.ico;." eatlead_launcher.py || goto :fail
+python -m PyInstaller --noconfirm --onefile --windowed --name EatLead --icon icon.ico --add-data "payload;payload" --add-data "icon.ico;." --add-data "art;art" eatlead_launcher.py || goto :fail
 
 echo.
 echo Done: %~dp0dist\EatLead.exe

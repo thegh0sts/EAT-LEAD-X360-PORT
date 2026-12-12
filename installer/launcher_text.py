@@ -1843,4 +1843,231 @@ TEXT = {
         'L\'installateur lit votre ISO et compile le jeu sur ce PC, dans un conteneur (Podman ou Docker) : rien d\'autre à installer. La première installation télécharge le conteneur de compilation (environ 2 Go) et peut prendre un moment. La version Linux est une bêta expérimentale.',
         'El instalador lee tu ISO y compila el juego en este PC, dentro de un contenedor (Podman o Docker), así que no hace falta instalar nada más. La primera instalación descarga el contenedor de compilación (unos 2 GB) y puede tardar un rato. La versión para Linux es una beta experimental.',
         'Il programma di installazione legge la tua ISO e compila il gioco su questo PC, dentro un container (Podman o Docker), quindi non serve installare altro. La prima installazione scarica il container di compilazione (circa 2 GB) e può richiedere un po\' di tempo. La versione Linux è una beta sperimentale.'),
+    'Field of view': (
+        'Sichtfeld',
+        'Champ de vision',
+        'Campo de visión',
+        'Campo visivo'),
+    'How much of the world the camera shows around Matt. Aiming still zooms in by the same amount.': (
+        'Wie viel von der Welt die Kamera um Matt herum zeigt. Beim Zielen wird weiterhin gleich stark herangezoomt.',
+        'La part du monde que la caméra montre autour de Matt. La visée zoome toujours d\'autant.',
+        'Cuánto del mundo muestra la cámara alrededor de Matt. Al apuntar se sigue acercando lo mismo.',
+        'Quanto del mondo la telecamera mostra intorno a Matt. Mirando si ingrandisce ancora della stessa misura.'),
+    'Aiming zoom': (
+        'Zoom beim Zielen',
+        'Zoom en visant',
+        'Zoom al apuntar',
+        'Zoom in mira'),
+    'Half': (
+        'Halb',
+        'Moitié',
+        'Mitad',
+        'Metà'),
+    'Stronger': (
+        'Stärker',
+        'Plus fort',
+        'Más fuerte',
+        'Più forte'),
+    'How far the view zooms in when you aim. Off: no zoom. Zooms the game makes in cutscenes may follow it too.': (
+        'Wie weit die Ansicht beim Zielen heranzoomt. Aus: kein Zoom. Zooms des Spiels in Zwischensequenzen können sich ebenfalls danach richten.',
+        'À quel point la vue zoome quand vous visez. Désactivé : pas de zoom. Les zooms du jeu dans les cinématiques peuvent aussi en tenir compte.',
+        'Cuánto se acerca la vista al apuntar. Desactivado: sin zoom. Los zooms del juego en las cinemáticas también pueden seguirlo.',
+        'Quanto la visuale si avvicina quando prendi la mira. Disattivato: nessuno zoom. Anche gli zoom del gioco nelle scene d\'intermezzo possono seguirlo.'),
+    # The WWOF launcher's layout (12 Dec): its translations of the group headings and header texts.
+    'Controller': (
+        'Controller',
+        'Manette',
+        'Mando',
+        'Controller'),
+    'Game started.': (
+        'Spiel gestartet.',
+        'Jeu lancé.',
+        'Juego iniciado.',
+        'Gioco avviato.'),
+    'Input': (
+        'Eingabe',
+        'Entrée',
+        'Entrada',
+        'Input'),
+    'Output': (
+        'Ausgabe',
+        'Sortie',
+        'Salida',
+        'Uscita'),
+    'Overlays': (
+        'Einblendungen',
+        'Affichages',
+        'Superposiciones',
+        'Sovrimpressioni'),
+    'Performance': (
+        'Leistung',
+        'Performances',
+        'Rendimiento',
+        'Prestazioni'),
+    'Picture': (
+        'Bild',
+        'Image',
+        'Imagen',
+        'Immagine'),
+    'Point to a setting to see what it does.': (
+        'Zeige auf eine Einstellung, um zu sehen, was sie bewirkt.',
+        "Pointez un réglage pour voir ce qu'il fait.",
+        'Señala un ajuste para ver qué hace.',
+        "Punta un'impostazione per vedere cosa fa."),
+    'Update available': (
+        'Update verfügbar',
+        'Mise à jour disponible',
+        'Actualización disponible',
+        'Aggiornamento disponibile'),
+    'Updates': (
+        'Updates',
+        'Mises à jour',
+        'Actualizaciones',
+        'Aggiornamenti'),
+    'Version {version} is out: "Download and update" on the Game files tab.': (
+        'Version {version} ist da: „Herunterladen und aktualisieren“ im Tab Spieldateien.',
+        "La version {version} est sortie : « Télécharger et mettre à jour » dans l'onglet Fichiers du jeu.",
+        'Ya está la versión {version}: «Descargar y actualizar» en la pestaña Archivos del juego.',
+        'È uscita la versione {version}: «Scarica e aggiorna» nella scheda File di gioco.'),
+    'Window': (
+        'Fenster',
+        'Fenêtre',
+        'Ventana',
+        'Finestra'),
+    '{version} available (you have {current})': (
+        '{version} verfügbar (du hast {current})',
+        '{version} disponible (vous avez la {current})',
+        '{version} disponible (tienes la {current})',
+        '{version} disponibile (hai la {current})'),
+    # From the WWOF launcher (12 Dec): Game setup, display mode, screen, upscaling, graphics card, audio options.
+    'Game setup': (
+        'Spiel-Setup',
+        'Installation du jeu',
+        'Configurar juego',
+        'Configura gioco'),
+    'Borderless': (
+        'Randlos',
+        'Sans bordure',
+        'Sin bordes',
+        'Senza bordi'),
+    'Windowed': (
+        'Fenster',
+        'Fenêtré',
+        'Ventana',
+        'Finestra'),
+    'Stereo': (
+        'Stereo',
+        'Stéréo',
+        'Estéreo',
+        'Stereo'),
+    'Headphones': (
+        'Kopfhörer',
+        'Casque',
+        'Auriculares',
+        'Cuffie'),
+    'Bilinear': (
+        'Bilinear',
+        'Bilinéaire',
+        'Bilineal',
+        'Bilineare'),
+    'FSR 1 upscaling and CAS sharpening.': (
+        'FSR-1-Hochskalierung und CAS-Schärfung.',
+        "Mise à l'échelle FSR 1 et netteté CAS.",
+        'Escalado FSR 1 y nitidez CAS.',
+        'Upscaling FSR 1 e nitidezza CAS.'),
+    "2 records the drawing on a second thread: faster in busy scenes. 3 also copies textures on a third thread, for fewer hitches when areas load. 4 also copies the game's changing data on a fourth. Auto picks {n} on this PC. Go back to 1 if the picture flickers or objects go missing.": (
+        '2 zeichnet die Befehle in einem zweiten Thread auf: schneller in vollen Szenen. 3 kopiert zusätzlich Texturen in einem dritten Thread, für weniger Ruckler beim Laden von Bereichen. 4 kopiert außerdem die sich ändernden Daten des Spiels in einem vierten. Auto wählt auf diesem PC {n}. Zurück auf 1, wenn das Bild flackert oder Objekte fehlen.',
+        "2 enregistre le rendu sur un deuxième thread : plus rapide dans les scènes chargées. 3 copie aussi les textures sur un troisième thread, pour moins d'à-coups au chargement des zones. 4 copie en plus les données changeantes du jeu sur un quatrième. Auto choisit {n} sur ce PC. Revenez à 1 si l'image scintille ou si des objets disparaissent.",
+        '2 graba el dibujado en un segundo hilo: más rápido en escenas cargadas. 3 también copia las texturas en un tercer hilo, para menos tirones al cargar zonas. 4 copia además los datos cambiantes del juego en un cuarto. Automático elige {n} en este PC. Vuelve a 1 si la imagen parpadea o faltan objetos.',
+        "2 registra il disegno su un secondo thread: più veloce nelle scene affollate. 3 copia anche le texture su un terzo thread, per meno scatti quando si caricano le zone. 4 copia inoltre i dati che cambiano del gioco su un quarto. Automatico sceglie {n} su questo PC. Torna a 1 se l'immagine sfarfalla o mancano oggetti."),
+    'Auto follows Windows: 5.1 when your sound device is set up for surround, otherwise stereo. Stereo always mixes down to two speakers. Headphones does the same with the sounds from behind you quieter.': (
+        'Auto folgt Windows: 5.1, wenn dein Audiogerät für Surround eingerichtet ist, sonst Stereo. Stereo mischt immer auf zwei Lautsprecher herunter. Kopfhörer macht dasselbe, mit leiseren Geräuschen von hinten.',
+        'Auto suit Windows : 5.1 si votre périphérique audio est configuré en surround, sinon stéréo. Stéréo mixe toujours sur deux haut-parleurs. Casque fait de même, avec les sons venant de derrière vous moins forts.',
+        'Auto sigue a Windows: 5.1 si tu dispositivo de sonido está configurado para sonido envolvente; si no, estéreo. Estéreo siempre mezcla a dos altavoces. Auriculares hace lo mismo, con los sonidos de detrás más bajos.',
+        'Auto segue Windows: 5.1 se il dispositivo audio è configurato per il surround, altrimenti stereo. Stereo mixa sempre su due altoparlanti. Cuffie fa lo stesso, con i suoni alle tue spalle più bassi.'),
+    'Auto uses a dedicated graphics card before a built-in one. Pick one if the game starts on the wrong card (laptops with two).': (
+        'Auto nimmt eine eigene Grafikkarte vor einer eingebauten. Wähle eine aus, wenn das Spiel auf der falschen Karte startet (Laptops mit zwei).',
+        'Auto utilise une carte graphique dédiée avant une carte intégrée. Choisissez-en une si le jeu démarre sur la mauvaise carte (portables à deux cartes).',
+        'Auto usa una tarjeta gráfica dedicada antes que una integrada. Elige una si el juego arranca en la tarjeta equivocada (portátiles con dos).',
+        'Auto usa una scheda grafica dedicata prima di una integrata. Scegline una se il gioco parte sulla scheda sbagliata (portatili con due).'),
+    'Dialogue boost': (
+        'Dialoge hervorheben',
+        'Dialogues renforcés',
+        'Realce de diálogos',
+        'Dialoghi in risalto'),
+    'Display mode': (
+        'Anzeigemodus',
+        "Mode d'affichage",
+        'Modo de pantalla',
+        'Modalità di visualizzazione'),
+    "Fullscreen switches your screen to the output resolution: the screen may go black for a moment at the start and on Alt+Tab. Borderless covers the screen and keeps your desktop's resolution: quick to Alt+Tab out of. Windowed plays in a window the size of the output resolution.": (
+        'Vollbild stellt deinen Bildschirm auf die Ausgabeauflösung um: Beim Start und bei Alt+Tab kann er kurz schwarz werden. Randlos füllt den Bildschirm und behält die Auflösung deines Desktops: schnell per Alt+Tab verlassen. Fenster spielt in einem Fenster in der Größe der Ausgabeauflösung.',
+        "Plein écran passe votre écran à la résolution de sortie : l'écran peut devenir noir un instant au démarrage et avec Alt+Tab. Sans bordure couvre l'écran et garde la résolution du bureau : on en sort vite avec Alt+Tab. Fenêtré joue dans une fenêtre de la taille de la résolution de sortie.",
+        'Pantalla completa cambia tu pantalla a la resolución de salida: puede quedarse en negro un momento al empezar y con Alt+Tab. Sin bordes cubre la pantalla y mantiene la resolución del escritorio: se sale rápido con Alt+Tab. Ventana juega en una ventana del tamaño de la resolución de salida.',
+        "Schermo intero porta lo schermo alla risoluzione di uscita: può diventare nero per un attimo all'avvio e con Alt+Tab. Senza bordi copre lo schermo e mantiene la risoluzione del desktop: si esce in fretta con Alt+Tab. Finestra gioca in una finestra grande quanto la risoluzione di uscita."),
+    'Graphics card': (
+        'Grafikkarte',
+        'Carte graphique',
+        'Tarjeta gráfica',
+        'Scheda grafica'),
+    'How the picture is scaled to your screen. FSR 1 upscales with sharper edges than bilinear: best with a render resolution below the output (e.g. 1440p on a 4K screen).': (
+        'Wie das Bild auf deinen Bildschirm skaliert wird. FSR 1 skaliert mit schärferen Kanten als bilinear: am besten mit einer Renderauflösung unter der Ausgabe (z. B. 1440p auf einem 4K-Bildschirm).',
+        "Comment l'image est mise à l'échelle de votre écran. FSR 1 agrandit avec des contours plus nets que le bilinéaire : idéal avec une résolution de rendu inférieure à la sortie (par ex. 1440p sur un écran 4K).",
+        'Cómo se escala la imagen a tu pantalla. FSR 1 escala con bordes más nítidos que el bilineal: mejor con una resolución de renderizado inferior a la de salida (p. ej., 1440p en una pantalla 4K).',
+        "Come l'immagine viene adattata allo schermo. FSR 1 ingrandisce con bordi più nitidi del bilineare: ideale con una risoluzione di rendering inferiore a quella di uscita (es. 1440p su uno schermo 4K)."),
+    'Main': (
+        'Hauptbildschirm',
+        'Principal',
+        'Principal',
+        'Principale'),
+    'Mix': (
+        'Mischung',
+        'Mixage',
+        'Mezcla',
+        'Mix'),
+    'Mute in the background': (
+        'Im Hintergrund stumm',
+        'Muet en arrière-plan',
+        'Silenciar en segundo plano',
+        'Muto in background'),
+    "No sound while you're in another window (Alt+Tab); it comes back when you return to the game.": (
+        'Kein Ton, solange du in einem anderen Fenster bist (Alt+Tab); er kommt zurück, sobald du zum Spiel zurückkehrst.',
+        'Pas de son quand vous êtes dans une autre fenêtre (Alt+Tab) ; il revient quand vous retournez au jeu.',
+        'Sin sonido mientras estás en otra ventana (Alt+Tab); vuelve cuando regresas al juego.',
+        "Nessun suono mentre sei in un'altra finestra (Alt+Tab); torna quando rientri nel gioco."),
+    'Screen': (
+        'Bildschirm',
+        'Écran',
+        'Pantalla',
+        'Schermo'),
+    'Screen {n}': (
+        'Bildschirm {n}',
+        'Écran {n}',
+        'Pantalla {n}',
+        'Schermo {n}'),
+    'Speaker setup': (
+        'Lautsprecher',
+        'Configuration des haut-parleurs',
+        'Configuración de altavoces',
+        'Configurazione altoparlanti'),
+    'Speech clearer over gunfire and music: voices stay as loud, everything else goes a little quieter.': (
+        'Sprache klarer über Schüssen und Musik: Stimmen bleiben gleich laut, alles andere wird etwas leiser.',
+        'Paroles plus claires par-dessus les tirs et la musique : les voix gardent leur volume, tout le reste baisse un peu.',
+        'Voces más claras sobre los disparos y la música: las voces mantienen su volumen y todo lo demás baja un poco.',
+        "Parlato più chiaro sopra spari e musica: le voci restano allo stesso volume, tutto il resto si abbassa un po'."),
+    "The screen the game opens on, in Windows' order (Settings > System > Display numbers them).": (
+        'Der Bildschirm, auf dem das Spiel startet, in der Reihenfolge von Windows (Einstellungen > System > Bildschirm nummeriert sie).',
+        "L'écran sur lequel le jeu s'ouvre, dans l'ordre de Windows (Paramètres > Système > Écran les numérote).",
+        'La pantalla en la que se abre el juego, en el orden de Windows (Configuración > Sistema > Pantalla las numera).',
+        "Lo schermo su cui si apre il gioco, nell'ordine di Windows (Impostazioni > Sistema > Schermo li numera)."),
+    'Upscaling': (
+        'Hochskalierung',
+        "Mise à l'échelle",
+        'Escalado',
+        'Upscaling'),
+    'Version {version} is out: "Download and update" on the Game setup tab.': (
+        'Version {version} ist da: „Herunterladen und aktualisieren“ im Tab Spiel-Setup.',
+        "La version {version} est sortie : « Télécharger et mettre à jour » dans l'onglet Installation du jeu.",
+        'Ya está la versión {version}: «Descargar y actualizar» en la pestaña Configurar juego.',
+        'È uscita la versione {version}: «Scarica e aggiorna» nella scheda Configura gioco.'),
 }

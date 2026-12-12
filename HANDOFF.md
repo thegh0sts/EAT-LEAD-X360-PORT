@@ -6,8 +6,102 @@ Xbox 360 static recompilation of *Eat Lead: The Return of Matt Hazard* (Vicious 
 Started 2026-11-19. **This file is how work resumes after a context reset:** update it (here and the project
 copy `eat-lead/HANDOFF.md`) whenever something is found, decided or changed, and keep "Resume here" current.
 
-## Resume here (updated 2026-12-01 22:13)
+## Resume here (updated 2026-12-12 17:05)
 
+- **Launcher: Game setup tab, options from WWOF (12 Dec 16:44, user; written to the PC, not run or built):**
+  1. Tab "Game files" -> **"Game setup"** (TABS, show_tab, update notice/status texts). 2. **Achievement pop-ups**
+  moved to Game setup > Game (was Display > Overlays). 3. **Game language removed**: no launcher setting; the game
+  follows Windows' display language when the disc has it, else English (`game_language()`, launcher_text
+  system_language + GAME_LANGUAGE_CODE), as the 360 followed its dashboard; user_language, the achievements' names
+  and the launcher's own language follow it. Saved "language" / "launcher_language" / "fullscreen" are dropped by
+  load_settings. A hand edit of user_language in eatlead.toml is still kept (toml sync). 4. **From WWOF:**
+  Display: **Display mode** Fullscreen (SDK fullscreen_exclusive) / Borderless (default; what the Fullscreen switch
+  was) / Windowed, migrated from "fullscreen"; **Screen** (SDK monitor; shown with 2+ screens); **Upscaling**
+  Bilinear / AMD FSR 1 / AMD CAS (SDK present_effect; Windows only; FidelityFX DLL not needed for these, SDK 0018).
+  Graphics: **Render threads 4** (native 0103 upload worker, BOTS_GFX_UPLOAD_WORKER; Auto 4 with >= 12 logical
+  processors); **Graphics card** (SDK vulkan_device via vulkan_gpus()/gpu_index, saved by name). Audio (Output |
+  Mix): **Speaker setup** Auto / Stereo / Headphones, **Dialogue boost**, **Mute in the background** (default on):
+  `src/audio_options.cpp/.h` (WWOF's, namespace eatlead::audio; Setup() in EatleadApp::OnPreSetup, FocusChanged in
+  OnWindowFocusChanged), in CMakeLists, needs **SDK patch 0023-audio-stereo-output** (WWOF's 0042; only patch touching
+  sdl_audio_driver.cpp in either set) -> **OWN_PATCHES own23, SDK bundle el8**. Credits + AMD FidelityFX. Not taken
+  (don't apply): V-sync (Eat Lead needs the guest vsync off for its 60 FPS mode), 90/120/uncapped (engine steps a
+  fixed time), ultrawide, skip intro, full-res lighting, motion blur (WWOF game hooks). 26 strings with WWOF's
+  translations. Checked in the cloud: compile, names, settings migration and cvars for each display mode.
+  **Test:** `tools\build_native.bat` (own23: full SDK rebuild), build the game, launcher: each display mode, Screen
+  (2 screens), FSR 1 / CAS, Graphics card, Render threads 4, Headphones / Dialogue boost (log "audio: speakers=..."),
+  Alt+Tab mutes. A release needs GAME_VERSION bumped (fov, aim_zoom, audio options are game changes).
+- **Launcher layout from WWOF + banner/theme from the "EAT LEAD RECOMP" artwork (12 Dec 16:26, user; written to the
+  PC, not run: no Tk in the cloud):** the WWOF launcher's layout (itself 007's 0.3.0) ported by hand into
+  eatlead_launcher.py / eatlead_installer.py, Eat Lead's settings kept. **Art:** `tools/make_launcher_art.py` (Pillow)
+  makes `installer/art/header_L.png` (980x170, launcher), `header_S.png` (980x150, installer) and `ground.png` (980x120)
+  from `tools/art/eatlead_recomp.jpg` (the user's PNG saved as JPEG q92, 570 KB: the PNG's 2.9 MB is over the leak
+  scan's 1 MB): the logo block (EAT LEAD, subtitle, RECOMP; greys around it darkened, edges faded) on the left, Matt
+  from the top of the art in the middle, dark space on the right; ground = generated smoke noise + a few embers on
+  GROUND_TOP #3a2216 -> GROUND_BOTTOM #140b07 (the art has no strip without a figure). **Installer module:** new
+  colours (UNLIT/UNLIT_HOVER/EDGE = the old FIELD_BG/FIELD_HOVER/BORDER, WARN #ff7a1a flames, TAB_OFF, GROUND_*,
+  ON_GROUND(_DIM), GROUND_OFF, KNOB, TROUGH), HEAD_FONT **Impact** (closest to the logo's block letters; WWOF uses
+  Bahnschrift), dark_title_bar, art(), ground_colour, PosterHeader, GroundBar, ground_button, SlimScrollbar,
+  flat_button (secondary_button removed). InstallView: PosterHeader "S" (launcher-language combobox + slogan at the
+  right), the steps on a PANEL card, Back / Open log / INSTALL on the ground (`_go()` keeps INSTALL in capitals and
+  re-lays the ground). WWOF's accordion install screen was **not** ported (it's built around WWOF's disc/editions
+  code). **Launcher:** header with the launcher-language selector (Game/EN/DE/FR/ES/IT), update notice, PLAY (Impact
+  20) and version; RoundedTab row; pages in two columns of groups (compact rows, names right-aligned in capitals,
+  copper headings) with the description line at the bottom (notes become hover hints); selectors with arrows instead
+  of button groups; slide switches; WWOF slider; Saves as WWOF (striped, copper headings, flat buttons; Folder column
+  kept); achievements with SlimScrollbar and the page wheel; Credits in two columns; GroundBar footer (Save settings,
+  Quit, status, Close launcher switch, Defaults); orange banner for rebuild / wrong exe. Groups: Game files =
+  Install / Help | Game / Updates (update details under Check for updates); Display = Window / Overlays | Picture /
+  Frame rate; Graphics = Picture | Performance; Audio = Language | Output; Controls = Input | Controller. Window
+  980x730. 13 new strings with WWOF's translations appended to launcher_text.py (CRLF kept). Builds bundle art/
+  (build_installer.bat/.sh `--add-data art`, EatLead.spec). Checked in the cloud: compile, undefined/unused names,
+  settings -> cvars, a PIL mock-up (outputs: eatlead-launcher-mockup.png). **Test:** `python installer\eatlead_launcher.py`
+  (needs installer\art beside it), every tab, hover hints, selectors (click/arrows/wheel), sliders, the install
+  screen (Game files > Reinstall...), a non-English launcher (tab widths, translated headings), then build_installer.
+  **Launcher language selector removed (user, 12 Dec 16:36):** none in the header or on the install screen; the
+  launcher always follows the game's language (Audio > Game language; resolve("same", ...)), the installer Windows'
+  language. The saved "launcher_language" setting is now ignored. _launcher_language / _relabel_install removed;
+  InstallView no longer takes on_language / language_choice. PLAY sits higher in the header (head_top 40).
+- **Aiming zoom (12 Dec, user: "make zoom aim adjustable"; written to the PC, not built):** `--aim_zoom` (default
+  1.0, 0-3) in `src/fov.cpp`. The view object's angle is a spring at +3516 (current +0, target +4, speed +8; eased by
+  sub_82171B28; target set by sub_82168618(spring, target f1, time r5 in 1/600 s, 0 = at once)). Its target is set
+  only by sub_8219C220 (reset to the settings angle) and the visual-script action **"Camera Op"** (gcDoCameraOp, run
+  method sub_822527F0, a switch on the op; vtable entry at 0x820118FC), whose set-angle op calls
+  **sub_821D7AC8(view, angle f1, time r5)**: hooked. A narrower angle than base (settings +80, else 75) is treated as
+  a magnification m = tan(base/2)/tan(angle/2), scaled m' = 1 + (m-1)*aim_zoom, angle' = 2 atan(tan(base/2)/m')
+  (75 base, 40 zoom: Off 75, Half 52.6, Original 40, Stronger 32.2). Wider angles pass unchanged. fov_scale still
+  applies after it (sub_8210E450). **Unverified:** that aiming actually goes through Camera Op (no other code sets
+  the target; the camera profile switch sub_82172B98 turned out to be colour/fog values, not camera); scripted
+  cutscene zoom-ins would follow it too. Logs the first 24 calls: "camera op fov: 40.0 over 120 (base 75.0,
+  aim_zoom 0.50) -> 52.6". Launcher: Display > "Aiming zoom" Off / Half / Original / Stronger (0 / 0.5 / 1 / 1.5,
+  settings "aim_zoom"), translated. **Test:** set Half, aim with a pistol and the sniper rifle; game.log should
+  show camera op fov lines at each aim. If nothing is logged when aiming, the zoom is done another way: then look
+  for what moves the camera on aim. Line endings: launcher_text.py and CMakeLists.txt are CRLF on the PC (restored
+  after the first FOV write had made them LF); eatlead_launcher.py / eatlead_installer.py are LF.
+- **Field of view (12 Dec, user: "do we have controllable fov?" no -> add it; written to the PC, not built):**
+  `src/fov.cpp`, `--fov_scale` (default 1.0, range 0.5-2.0), in CMakeLists. Found in the decrypted default.xex
+  (basic compression, not LZX: 0x420000 data + 0x1E0000 zeros, 0x8000 + 0x8000, 0x78000; retail AES key). The camera
+  keeps six frustum planes at +32 (near, far, four sides) and builds its projection from them (sub_820E0640 via
+  sub_820EB438). **sub_8210E450(camera, fov f1 degrees, near f2, far f3)** is the cameras' "set perspective":
+  sub_820EB1B0 turns fov (across the wider side: horizontal at 16:9) into h/v angles, sub_822622E8(planes, h, v,
+  near, far) makes the planes, sub_820EB138 copies them in. Callers: sub_82135F38 (camera set-up: fov from the
+  settings object *(0x8244DD9C) +80, near +84, far +88; fallback 75 / 0.05 / 600), sub_821726D0 / sub_821729A8
+  (player camera, fov at owner +3516, eased by sub_82171B28: aiming zoom). Hooked: f1 times fov_scale (capped 150),
+  so zoom keeps its proportion; sub_8210E4C0 (viewport change) reads angles back from the planes, no double scaling.
+  Not scaled: direct callers of sub_822622E8 (shadow / render-to-texture views, 90x90 in sub_8214B530 /
+  sub_82154988); whether any cutscene camera goes through sub_8210E450 is unchecked. Logs the first 8 angles ("fov:
+  camera 75.0 -> 90.0"). Launcher: Display > "Field of view" Original / +10% .. +40% (settings "fov", cvar
+  fov_scale, LAUNCHER_CVARS), translated. **Test:** build, launcher +20%, check the log line, gameplay view wider,
+  aiming zoom still zooms, cutscenes, the HUD crosshair still on target, models not switching detail (as 007's pistol
+  LOD at wide FOV). A game change: a release needs GAME_VERSION bumped (installs rebuild).
+- **Launcher colour theme from the "Eat Lead Recomp" artwork (4 Dec 22:10, written to the PC, not built):** all
+  colours now in one block in eatlead_installer.py (the launcher imports them): BG #120a07 (logo outline), PANEL
+  #1e1410, FG #f6e6cc (logo cream), DIM #a8988b (smoke), ACCENT #dd8d50 (logo copper) with dark ON_ACCENT #1b0803
+  text, ACCENT_HOVER #f6b272, FIELD_BG / FIELD_HOVER / BORDER #2b201b / #382a22 / #5a3e2e, TRACK_OFF, BUTTON_BG /
+  BUTTON_ACTIVE, LOG_BG, DISABLED_ON_ACCENT. Previously unstyled buttons (Quit, Defaults, Open log, Back, Browse,
+  banner button, Download and update), the install screen's path entry, the saves list's heading / selection and the
+  scroll bars now use it too (secondary_button()). Contrast: FG on BG 16:1, DIM on PANEL 6.5:1, text on copper
+  7.4:1. **Test:** build_installer, run dist\EatLead.exe: install screen, every launcher tab, Saves selection,
+  hover / focus, Installing... (disabled copper button).
 - **State:** v0.1.0 (19 Nov) and v0.1.1 (27 Nov) released on GitHub (`EatLead.exe`). Last release commit `405a641`.
   **Pushed 30 Nov 23:10: `598755c` on main** (areas 1-2, Bourne 0.3.8 ports, 0127 cyan fix, 1080p back; diagnostics
   in patches-off). Local main now tracks origin/main. The Bourne 0.3.9 / 007 0.2.6 ports below are committed and

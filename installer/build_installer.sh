@@ -44,6 +44,6 @@ fi
 
 echo "Building the launcher ..."
 pyinstaller --noconfirm --onefile --windowed --name EatLead-linux-x86_64 \
-  --add-data "payload:payload" --add-data "icon.ico:." --add-data "icon.png:." eatlead_launcher.py
+  --add-data "payload:payload" --add-data "icon.ico:." --add-data "icon.png:." --add-data "art:art" eatlead_launcher.py
 echo
 echo "Done: $HERE/dist/EatLead-linux-x86_64"

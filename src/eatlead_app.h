@@ -8,6 +8,7 @@
 #include <rex/rex_app.h>
 #include <rex/ui/overlay/achievement_notification.h>
 
+#include "audio_options.h"
 #include "crash_win.h"
 
 // Read by the native renderer (native-plugin/patches/0006-fps-counter.patch), which draws the counter and the
@@ -46,6 +47,8 @@ class EatleadApp : public rex::ReXApp {
   }
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
+    // Speaker setup and dialogue boost, before the sound device opens (src/audio_options.cpp, from WWOF).
+    eatlead::audio::Setup();
     // The runtime loads no graphics plugin unless --gpu_plugin names one, and then the game
     // runs with a black window. Default to Skullburglar's native Vulkan renderer
     // (native-plugin/), as gpu_preload.cpp does; --gpu_plugin=xenos for the SDK's own.
@@ -63,6 +66,9 @@ class EatleadApp : public rex::ReXApp {
   }
 
   void OnPostSetup() override { eatlead::achievements::ExportList(runtime()); }
+
+  // Alt-tab mutes when --background_mute is on (src/audio_options.cpp).
+  void OnWindowFocusChanged(bool focused) override { eatlead::audio::FocusChanged(focused); }
 
  private:
   bool native_renderer_ = true;

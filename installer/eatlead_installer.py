@@ -1216,7 +1216,40 @@ class Installer:
 # UI
 # --------------------------------------------------------------------------
 
-BG, FG, DIM, ACCENT, FIELD = "#14161b", "#e9e6df", "#9a968c", "#b8741f", "#ffffff"
+# The launcher's look (user, 12 Dec: "copy the launcher layout from wwof and create a banner and theme based on the
+# attached image"): the colours of the "EAT LEAD: The Return of Matt Hazard RECOMP" artwork, laid out as the WWOF
+# launcher's (itself 007's 0.3.0): the artwork across the top (art/header_L.png in the launcher, header_S.png in the
+# installer: the logo on the left, Matt in the middle, room on the right; PosterHeader), the settings on a lighter
+# card (PANEL) under a row of tabs, and the buttons standing on dark smoke at the bottom (art/ground.png, GroundBar).
+# tools/make_launcher_art.py makes the pictures from tools/art/eatlead_recomp.png. The logo's copper letters and
+# their near-black outlines, its cream highlights, the grey smoke and the flames (warnings). Headings, tabs and Play in
+# Impact (Windows' own; the closest to the logo's block letters). Text on the copper is dark. Without the pictures
+# the title is plain text. The launcher imports these, so they're all set here.
+BG = "#120a07"            # window: the logo's black-brown outline
+PANEL = "#1e1410"         # settings pages
+FG = "#f6e6cc"            # text: the logo's cream highlight
+DIM = "#a8988b"           # secondary text: warm smoke grey
+ACCENT = "#dd8d50"        # buttons, selected options: the logo's copper
+ACCENT_HOVER = "#f6b272"  # hover, focus rings, headings: the light copper of the lettering
+ON_ACCENT = "#1b0803"     # text on copper (dark, as the logo's outlines; white on copper is hard to read)
+FIELD_BG, FIELD_HOVER, BORDER = "#2b201b", "#382a22", "#5a3e2e"
+TRACK_OFF = "#3d2e25"     # an off switch, the progress bar's trough
+BUTTON_BG, BUTTON_ACTIVE = "#2a1c16", "#3a2a21"  # secondary buttons (Save settings, Quit, Open log)
+LOG_BG = "#0a0504"        # install log box
+DISABLED_ON_ACCENT = "#7a4526"  # text on a copper button while it is disabled ("Installing...")
+UNLIT, UNLIT_HOVER, EDGE = FIELD_BG, FIELD_HOVER, BORDER  # the WWOF layout's names: an unlit control, its border
+WARN = "#ff7a1a"          # the flames: something to fix
+TAB_OFF = "#1a110d"       # a closed tab: a shade off the background, darker than the card
+TAB_OFF_HOVER = "#261a14"
+GROUND_TOP, GROUND_BOTTOM = "#3a2216", "#140b07"  # art/ground.png's gradient, for widgets standing on it
+ON_GROUND = FG            # text and outlines on the ground
+ON_GROUND_DIM = "#cdb8a6" # quieter text on the ground
+GROUND_OFF = "#4d3427"    # a button on the ground that can't be pressed yet
+KNOB = FG                 # a slider's knob outline
+TROUGH = TRACK_OFF        # a slider's trough
+TITLE_TEXT = "EAT LEAD: THE RETURN OF MATT HAZARD"
+TITLE_FONT = ("Impact", 26)
+HEAD_FONT = "Impact"
 
 
 LAUNCHER_HOME = DEFAULT_DIR.parent / "EatLeadPC"
@@ -1264,43 +1297,277 @@ def install_info_path() -> Path:
     return LAUNCHER_HOME / "launcher.json"
 
 
+def dark_title_bar(window):
+    """Windows: a black title bar with the launcher's text colour (from the WWOF launcher). Dark mode
+    (DWMWA_USE_IMMERSIVE_DARK_MODE, 20; 19 on Windows 10 before 20H1) works from Windows 10 1809; the exact colours
+    (caption 35, text 36, border 34) from Windows 11 and are ignored before. Does nothing elsewhere or if DWM refuses."""
+    if not IS_WINDOWS:
+        return
+    try:
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
+        dwm = ctypes.windll.dwmapi
+
+        def put(attribute, value):
+            v = ctypes.c_int(value)
+            return dwm.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(v), ctypes.sizeof(v)) == 0
+
+        if not put(20, 1):
+            put(19, 1)
+
+        def colorref(hex_colour):  # "#rrggbb" -> 0x00bbggrr
+            r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+            return r | (g << 8) | (b << 16)
+
+        put(35, 0x000000)  # caption: black
+        put(36, colorref(FG))  # title text
+        put(34, 0x000000)  # border
+    except (AttributeError, OSError, tk.TclError, ValueError):
+        pass
+
+
+_ART = {}
+
+
+def art(name):
+    """A picture from art/ (tools/make_launcher_art.py), loaded once; None when it's missing or Tk can't read it."""
+    if name not in _ART:
+        try:
+            _ART[name] = tk.PhotoImage(file=str(resource_dir() / "art" / name))
+        except (tk.TclError, RuntimeError):
+            _ART[name] = None
+    return _ART[name]
+
+
+def ground_colour(y, height):
+    """The ground's colour at height y of a GroundBar (its gradient), for widgets standing on it: Tk widgets can't be
+    see-through, so they take the colour behind them."""
+    t = max(0.0, min(1.0, y / max(1, height - 1)))
+    a = [int(GROUND_TOP[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(GROUND_BOTTOM[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{int(x + (y2 - x) * t):02x}" for x, y2 in zip(a, b))
+
+
+class PosterHeader(tk.Canvas):
+    """The top of the launcher and installer (the WWOF launcher's): the artwork (art/header_<size>.png: the logo on
+    the left, Matt in the middle). size "L" in the launcher, "S" in the installer. The space at the right is the
+    caller's (put() / text_right()): the launcher's language buttons, update notice, PLAY and version, the installer's
+    language and slogan. Without the picture: the title as text."""
+
+    def __init__(self, parent, size="L", height=None):
+        picture = art(f"header_{size}.png")
+        height = height or (picture.height() if picture else (170 if size == "L" else 150))
+        super().__init__(parent, height=height, bg=BG, highlightthickness=0, bd=0)
+        if picture:
+            self.create_image(0, 0, image=picture, anchor="nw")
+        else:
+            self.create_text(40 if size == "L" else 34, 36, text=TITLE_TEXT, anchor="nw", font=TITLE_FONT,
+                             fill=ACCENT)
+
+    def put(self, widget, x, y, anchor="ne"):
+        """A widget in the header; x from the right edge when anchor is on the right (ne, e, se)."""
+        item = self.create_window(0, y, window=widget, anchor=anchor)
+        right = anchor.endswith("e")
+
+        def move(_e=None):
+            self.coords(item, self.winfo_width() - x if right else x, y)
+        self.bind("<Configure>", move, add="+")
+        move()
+        return item
+
+    def text_right(self, x, y, **kw):
+        """Text at x from the right edge; it follows the edge when the window is resized."""
+        item = self.create_text(max(0, self.winfo_width() - x), y, anchor=kw.pop("anchor", "ne"), **kw)
+        self.bind("<Configure>", lambda e: self.coords(item, e.width - x, y), add="+")
+        return item
+
+
+class GroundBar(tk.Canvas):
+    """The bottom of the launcher and installer: dark smoke (art/ground.png), the buttons standing on it.
+    add(widget, side, row): left-hand widgets go left to right, right-hand ones right to left; rows are the lines of
+    the bar. Widgets take the ground's colour behind them (bg_at). From the WWOF launcher."""
+
+    PAD = 34
+
+    def __init__(self, parent, height=108, rows=(38, 84)):
+        super().__init__(parent, height=height, bg=GROUND_BOTTOM, highlightthickness=0, bd=0)
+        self.rows = rows
+        self.items = []  # (item, widget, side, row, gap)
+        ground = art("ground.png")
+        if ground:
+            self.create_image(0, 0, image=ground, anchor="nw")
+        else:
+            self.configure(bg=GROUND_TOP)
+        self.bind("<Configure>", lambda _e: self.layout())
+
+    def bg_at(self, row):
+        ground = art("ground.png")
+        return ground_colour(self.rows[row], ground.height() if ground else int(self["height"]))
+
+    def add(self, widget, side="left", row=0, gap=10):
+        item = self.create_window(0, self.rows[row], window=widget, anchor="w" if side == "left" else "e")
+        self.items.append((item, widget, side, row, gap))
+        self.after_idle(self.layout)
+        return item
+
+    def add_text(self, side="left", row=1, gap=10, **kw):
+        """Text standing on the ground (no box around it). Returns the item; change it with itemconfigure."""
+        item = self.create_text(0, self.rows[row], anchor="w" if side == "left" else "e", **kw)
+        self.items.append((item, None, side, row, gap))
+        self.after_idle(self.layout)
+        return item
+
+    def layout(self):
+        width = self.winfo_width()
+        if width <= 1:
+            return
+        x = {(side, row): (self.PAD if side == "left" else width - self.PAD) for _, _, side, row, _ in self.items}
+        for item, widget, side, row, gap in self.items:
+            if widget is not None:
+                w = widget.winfo_reqwidth()
+            else:
+                box = self.bbox(item)
+                w = box[2] - box[0] if box else 0
+            key = (side, row)
+            self.coords(item, x[key], self.rows[row])
+            x[key] += (w + gap) if side == "left" else -(w + gap)
+
+    def row_width(self, side, row):
+        """How wide the widgets and text on one side of a row are, with their gaps."""
+        total = 0
+        for item, widget, s_, r, gap in self.items:
+            if s_ == side and r == row:
+                if widget is not None:
+                    total += widget.winfo_reqwidth() + gap
+                else:
+                    box = self.bbox(item)
+                    total += (box[2] - box[0] if box else 0) + gap
+        return total
+
+
+def ground_button(bar, text, cmd, outline=True, **kw):
+    """A plain button standing on the ground: cream text on the ground's colour, a thin outline."""
+    on = bar.bg_at(kw.pop("row", 0))
+    opts = dict(text=text, command=cmd, font=("Segoe UI", 11), bd=0, padx=14, pady=6, fg=ON_GROUND, bg=on,
+                activebackground=GROUND_TOP, activeforeground=ON_GROUND, disabledforeground=GROUND_OFF,
+                cursor="hand2")
+    if outline:
+        opts.update(highlightthickness=1, highlightbackground=ON_GROUND_DIM)
+    opts.update(kw)
+    return tk.Button(bar, **opts)
+
+
+class SlimScrollbar(tk.Canvas):
+    """A vertical scroll bar in the launcher's style (the WWOF launcher's): a thin brown thumb on the panel's colour,
+    lighter under the mouse, copper while dragged; no arrows. Drop-in for ttk.Scrollbar: command=widget.yview, and
+    the widget's yscrollcommand=bar.set. A click on the track pages up or down."""
+
+    WIDTH = 12
+
+    def __init__(self, parent, command, bg):
+        super().__init__(parent, width=self.WIDTH, bg=bg, highlightthickness=0, bd=0)
+        self.command, self.first, self.last = command, 0.0, 1.0
+        self.hover, self.dragging = False, None
+        self.thumb = self.create_rectangle(0, 0, 0, 0, width=0)
+        self.bind("<Configure>", lambda e: self.draw())
+        self.bind("<Enter>", lambda e: self._hover(True))
+        self.bind("<Leave>", lambda e: self._hover(False))
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", self._release)
+
+    def set(self, first, last):
+        self.first, self.last = float(first), float(last)
+        self.draw()
+
+    def draw(self):
+        height = max(1, self.winfo_height())
+        top = int(self.first * height)
+        bottom = max(top + 24, int(self.last * height)) if self.last - self.first < 1 else height
+        colour = ACCENT if self.dragging is not None else "#7d5843" if self.hover else EDGE
+        self.coords(self.thumb, 3, top + 2, self.WIDTH - 3, min(height, bottom) - 2)
+        self.itemconfigure(self.thumb, fill=colour)
+
+    def _hover(self, on):
+        self.hover = on
+        self.draw()
+
+    def _press(self, event):
+        height = max(1, self.winfo_height())
+        y = event.y / height
+        if self.first <= y <= self.last:
+            self.dragging = y - self.first
+        else:
+            self.command("scroll", -1 if y < self.first else 1, "pages")
+        self.draw()
+
+    def _drag(self, event):
+        if self.dragging is not None:
+            self.command("moveto", event.y / max(1, self.winfo_height()) - self.dragging)
+
+    def _release(self, _):
+        self.dragging = None
+        self.draw()
+
+
+def flat_button(parent, bg, text, cmd):
+    """The launcher's plain button (the WWOF launcher's): dark, thin brown border, copper focus outline."""
+    holder = tk.Frame(parent, bg=EDGE, padx=1, pady=1, highlightthickness=1, highlightbackground=bg,
+                      highlightcolor=ACCENT_HOVER, takefocus=1)
+    face = tk.Label(holder, text=text, font=("Segoe UI", 9), bg=UNLIT, fg=FG, padx=12, pady=3, cursor="hand2")
+    face.pack(fill="x")
+    face.bind("<Enter>", lambda _: face.config(bg=UNLIT_HOVER))
+    face.bind("<Leave>", lambda _: face.config(bg=UNLIT))
+    face.bind("<ButtonRelease-1>", lambda _: (cmd(), "break")[1])
+    for key in ("<space>", "<Return>"):
+        holder.bind(key, lambda _: (cmd(), "break")[1])
+    return holder
+
+
 def setup_style(widget):
     style = ttk.Style(widget)
     style.theme_use("clam")
-    style.configure("Bar.Horizontal.TProgressbar", troughcolor="#2a2f38", background=ACCENT,
+    style.configure("Bar.Horizontal.TProgressbar", troughcolor=TRACK_OFF, background=ACCENT,
                     bordercolor=BG, lightcolor=ACCENT, darkcolor=ACCENT)
+    # Scroll bars (settings pages, saves, achievements) in the theme's colours rather than clam's grey.
+    style.configure("Vertical.TScrollbar", background=FIELD_HOVER, troughcolor=PANEL, bordercolor=PANEL,
+                    lightcolor=FIELD_HOVER, darkcolor=FIELD_HOVER, arrowcolor=DIM, gripcount=0)
+    style.map("Vertical.TScrollbar", background=[("active", BORDER), ("pressed", ACCENT)])
 
 
 class InstallView(tk.Frame):
     """The install screen. on_installed(exe, game, root) is called after a successful install."""
 
-    def __init__(self, master, on_installed=None, on_back=None, default_dir=None, on_language=None,
-                 language_choice="same", iso=""):
-        """on_language(choice, iso, folder): a launcher language picked at the top right (the launcher draws
-        the screen again in it, keeping what was typed)."""
+    def __init__(self, master, on_installed=None, on_back=None, default_dir=None, iso=""):
         super().__init__(master, bg=BG)
         self.on_installed, self.on_back = on_installed, on_back
         self.q = queue.Queue()
         self.worker = None
         self.exe = self.game = None
 
-        pad = dict(padx=28)
-        head = tk.Frame(self, bg=BG)
-        head.pack(fill="x", pady=(22, 0), **pad)
-        tk.Label(head, text=APP_NAME.upper(), font=("Segoe UI", 26, "bold"), fg=ACCENT, bg=BG).pack(side="left")
-        if on_language:
-            import launcher_text
-            choices = ["same"] + list(launcher_text.LANGUAGE_CODES)
-            names = [tr("Same as game")] + [launcher_text.NATIVE_NAMES[c] for c in launcher_text.LANGUAGE_CODES]
-            picker = ttk.Combobox(head, values=names, state="readonly", width=16)
-            picker.current(choices.index(language_choice) if language_choice in choices else 0)
-            picker.pack(side="right", anchor="n", pady=(8, 0))
-            picker.bind("<<ComboboxSelected>>", lambda e: not self.busy() and on_language(
-                choices[picker.current()], self.iso_var.get(), self.dir_var.get()))
-            tk.Label(head, text=tr("Launcher language"), font=("Segoe UI", 9), fg=DIM, bg=BG
-                     ).pack(side="right", anchor="n", padx=(0, 6), pady=(10, 0))
-        tk.Label(self, text=tr("Your disc. One installer. Ready to play."), font=("Segoe UI", 12),
-                 fg=DIM, bg=BG).pack(anchor="w", **pad)
+        # The WWOF launcher's layout (user, 12 Dec): the artwork at the top, the slogan in the space at the right
+        # (no launcher language picker since 12 Dec 16:36: the installer follows Windows' language); the steps on a card (PANEL); the buttons on the ground at the bottom.
+        head = PosterHeader(self, "S")
+        head.pack(fill="x")
+        head.text_right(32, 112, text=tr("Your disc. One installer. Ready to play."), font=("Segoe UI", 11),
+                        fill=DIM, anchor="se", width=230, justify="right")
+
+        # The buttons stand on the ground. Packed ahead of the steps: when the install details make them taller than
+        # the window, the steps give way, not the ground. Back on the left; Open log and Install on the right.
+        btns = self.btns = GroundBar(self, height=96, rows=(44,))
+        btns.pack(side="bottom", fill="x")
+        self.go_btn = tk.Button(btns, text=tr("Install").upper(), command=self.start, font=(HEAD_FONT, 15),
+                                bg=ACCENT, fg=ON_ACCENT, activebackground=ACCENT_HOVER, activeforeground=ON_ACCENT,
+                                disabledforeground=DISABLED_ON_ACCENT, bd=0, padx=26, pady=4, cursor="hand2")
+        btns.add(self.go_btn, side="right", gap=0)
+        btns.add(ground_button(btns, tr("Open log"), self.open_log), side="right")
+        if on_back:
+            self.back_btn = ground_button(btns, tr("Back"), on_back, padx=16)
+            btns.add(self.back_btn)
+
+        card = self.card = tk.Frame(self, bg=PANEL, padx=22, pady=10)
+        card.pack(fill="both", expand=True, padx=(34, 32), pady=(12, 12))
+        pad = dict(padx=0)
 
         self.iso_var = tk.StringVar(value=iso)
         self.dir_var = tk.StringVar(value=str(default_dir or DEFAULT_DIR))
@@ -1317,53 +1584,46 @@ class InstallView(tk.Frame):
             note = tr("The installer reads your ISO and builds the game on this PC, inside a container (Podman or "
                       "Docker), so nothing else needs installing. The first install downloads the build container "
                       "(about 2 GB) and can take a while. The Linux version is an experimental beta.")
-        tk.Label(self, text=note, font=("Segoe UI", 9), fg=DIM, bg=BG, wraplength=690,
+        tk.Label(card, text=note, font=("Segoe UI", 9), fg=DIM, bg=PANEL, wraplength=840,
                  justify="left").pack(anchor="w", pady=(14, 4), **pad)
 
         self.status_var = tk.StringVar(value=tr("Choose your ISO (or game folder), then click Install."))
-        tk.Label(self, textvariable=self.status_var, font=("Segoe UI", 11, "bold"), fg=FG, bg=BG,
-                 wraplength=690, justify="left").pack(anchor="w", pady=(16, 6), **pad)
-        self.bar = ttk.Progressbar(self, style="Bar.Horizontal.TProgressbar", maximum=1.0)
+        tk.Label(card, textvariable=self.status_var, font=("Segoe UI", 11, "bold"), fg=FG, bg=PANEL,
+                 wraplength=840, justify="left").pack(anchor="w", pady=(12, 6), **pad)
+        self.bar = ttk.Progressbar(card, style="Bar.Horizontal.TProgressbar", maximum=1.0)
         self.bar.pack(fill="x", **pad)
 
         self.details_open = False
-        self.det_btn = tk.Button(self, text=tr("+ Installation details"), command=self.toggle_details,
-                                 font=("Segoe UI", 10), fg=FG, bg=BG, bd=0, activebackground=BG,
-                                 activeforeground=FG, cursor="hand2")
-        self.det_btn.pack(anchor="w", pady=(10, 0), **pad)
-        self.details = tk.Text(self, height=10, bg="#0b0d11", fg=DIM, font=("Consolas", 9), bd=0,
+        self.det_btn = tk.Label(card, text=tr("+ Installation details"), font=("Segoe UI", 9), fg=ACCENT_HOVER,
+                                bg=PANEL, cursor="hand2", anchor="w")
+        self.det_btn.pack(fill="x", pady=(8, 0))
+        self.det_btn.bind("<Button-1>", lambda _: self.toggle_details())
+        self.details = tk.Text(card, height=10, bg=LOG_BG, fg=DIM, font=("Consolas", 9), bd=0,
                                wrap="none", state="disabled")
-
-        btns = tk.Frame(self, bg=BG)
-        btns.pack(side="bottom", fill="x", pady=22, **pad)
-        self.go_btn = tk.Button(btns, text=tr("Install"), width=14, command=self.start,
-                                font=("Segoe UI", 12, "bold"), bg=ACCENT, fg="white",
-                                activebackground="#d08a2e", activeforeground="white", bd=0, pady=8)
-        self.go_btn.pack(side="right")
-        tk.Button(btns, text=tr("Open log"), width=12, command=self.open_log, font=("Segoe UI", 12),
-                  bd=0, pady=8).pack(side="right", padx=10)
-        if on_back:
-            self.back_btn = tk.Button(btns, text=tr("Back"), width=10, command=on_back, font=("Segoe UI", 12),
-                                      bd=0, pady=8)
-            self.back_btn.pack(side="left")
 
         self.after(100, self.poll)
 
     def busy(self):
         return bool(self.worker and self.worker.is_alive())
 
+    def _go(self, state, text):
+        """The Install button's state and text (in capitals, as on the ground); the ground lays itself out again, as
+        the button's width changes with its text."""
+        self.go_btn.config(state=state, text=text.upper())
+        self.btns.after_idle(self.btns.layout)
+
     def _row(self, label, var, btn, cmd, btn2=None, cmd2=None):
-        tk.Label(self, text=label, font=("Segoe UI", 12, "bold"), fg=FG, bg=BG
-                 ).pack(anchor="w", padx=28, pady=(18, 4))
-        f = tk.Frame(self, bg=BG)
-        f.pack(fill="x", padx=28)
-        tk.Entry(f, textvariable=var, font=("Segoe UI", 11), relief="flat", bg=FIELD
-                 ).pack(side="left", fill="x", expand=True, ipady=6)
-        tk.Button(f, text=btn, command=cmd, font=("Segoe UI", 11), width=12, bd=0, pady=5
-                  ).pack(side="left", padx=(10, 0))
+        """A step on the card: its name, then the path (typed or picked) and its buttons."""
+        tk.Label(self.card, text=label, font=("Segoe UI", 11, "bold"), fg=FG, bg=PANEL
+                 ).pack(anchor="w", pady=(12, 4))
+        f = tk.Frame(self.card, bg=PANEL)
+        f.pack(fill="x")
+        tk.Entry(f, textvariable=var, font=("Segoe UI", 10), relief="flat", bd=4, bg=UNLIT, fg=FG,
+                 insertbackground=FG, highlightthickness=1, highlightbackground=EDGE,
+                 highlightcolor=ACCENT_HOVER).pack(side="left", fill="x", expand=True)
+        flat_button(f, PANEL, btn, cmd).pack(side="left", padx=(12, 0))
         if btn2:
-            tk.Button(f, text=btn2, command=cmd2, font=("Segoe UI", 11), width=10, bd=0, pady=5
-                      ).pack(side="left", padx=(6, 0))
+            flat_button(f, PANEL, btn2, cmd2).pack(side="left", padx=(6, 0))
 
     def pick_iso(self):
         p = filedialog.askopenfilename(title=tr("Choose your game disc image"),
@@ -1384,7 +1644,7 @@ class InstallView(tk.Frame):
     def toggle_details(self):
         self.details_open = not self.details_open
         if self.details_open:
-            self.details.pack(fill="both", expand=True, padx=28, pady=(6, 0))
+            self.details.pack(fill="both", expand=True, pady=(6, 0))
             self.det_btn.config(text=tr("- Installation details"))
         else:
             self.details.pack_forget()
@@ -1436,7 +1696,7 @@ class InstallView(tk.Frame):
                    "here anyway?", length=len(str(root)), folder=DEFAULT_DIR)):
             return
         self.root_dir = root
-        self.go_btn.config(state="disabled", text=tr("Installing..."))
+        self._go(state="disabled", text=tr("Installing..."))
         if self.on_back:
             self.back_btn.config(state="disabled")
         self.bar["value"] = 0
@@ -1464,12 +1724,12 @@ class InstallView(tk.Frame):
                 elif kind == "done":
                     self.exe, self.game = msg[1], msg[2]
                     self.status_var.set(tr("Installed! A desktop shortcut was created."))
-                    self.go_btn.config(state="normal", text=tr("Continue") if self.on_installed else tr("Play"))
+                    self._go(state="normal", text=tr("Continue") if self.on_installed else tr("Play"))
                     if self.on_back:
                         self.back_btn.config(state="normal")
                 elif kind == "error":
                     self.status_var.set(tr("Install stopped. See the message, or click \"Open log\"."))
-                    self.go_btn.config(state="normal", text=tr("Install"))
+                    self._go(state="normal", text=tr("Install"))
                     if self.on_back:
                         self.back_btn.config(state="normal")
                     messagebox.showerror(tr("Install stopped"), msg[1])
@@ -1492,12 +1752,15 @@ def make_root(title):
     except tk.TclError:
         pass
     setup_style(root)
+    dark_title_bar(root)
+    # Windows 10 paints the bar only on the next frame change: once more when the window first shows.
+    root.bind("<Map>", lambda e: (dark_title_bar(root), root.unbind("<Map>")) if e.widget is root else None, add="+")
     return root
 
 
 if __name__ == "__main__":
     r = make_root(f"{APP_NAME} - Install & Play")
-    r.geometry("760x640")
+    r.geometry("980x720")
     v = InstallView(r)
     v.pack(fill="both", expand=True)
     r.mainloop()
